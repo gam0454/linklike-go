@@ -69,7 +69,32 @@ func (s *PresentBoxService) presentItem(p *userdata.Present) dto.PresentItem {
 		LifeTimeType:     enums.LifeTimeType(p.LifeTimeType),
 		LifeTimeDays:     p.LifeTimeDays,
 		LifeTimeDate:     p.LifeTimeDate,
+		ReceiptedTime:    p.ReceivedAt,
 	}
+}
+
+// GetHistory returns page `page` (from 1) of the presents u has received,
+// latest first, paged and counted like GetList. The history tab
+// (PresentHistoryTab.LoadNext) loads the next page as it scrolls near the
+// end, until a page has no items.
+func (s *PresentBoxService) GetHistory(u *userdata.User, req *dto.PresentBoxGetHistoryRequest) (dto.PresentBoxGetHistoryResponse, error) {
+	if req.Page < 1 {
+		return dto.PresentBoxGetHistoryResponse{}, fmt.Errorf("bad page %d: %w", req.Page, ErrBadRequest)
+	}
+	total, err := s.users.PresentHistoryCount(u.ID)
+	if err != nil {
+		return dto.PresentBoxGetHistoryResponse{}, err
+	}
+	presents, err := s.users.PresentHistory(u.ID, (req.Page-1)*presentPageSize, presentPageSize)
+	if err != nil {
+		return dto.PresentBoxGetHistoryResponse{}, err
+	}
+	var items []dto.PresentItem
+	for _, p := range presents {
+		items = append(items, s.presentItem(&p))
+	}
+	rest := max(0, total-(req.Page-1)*presentPageSize)
+	return dto.PresentBoxGetHistoryResponse{TotalCount: rest, Page: req.Page, Items: items}, nil
 }
 
 // freeSiscaItemID is SIsCa (items.tsv), kept as the user's free jewels

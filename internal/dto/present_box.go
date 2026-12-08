@@ -86,3 +86,14 @@ type PresentBoxSetItemAllResponse struct {
 	GradeUpData              *GradeUpData        `json:"grade_up_data"`
 	IsNotReceivedGradeReward bool                `json:"is_not_received_grade_reward"`
 }
+
+type PresentBoxGetHistoryRequest struct {
+	Page int `json:"page"`
+}
+
+// PresentBoxGetHistoryResponse is paged like PresentBoxGetListResponse.
+type PresentBoxGetHistoryResponse struct {
+	TotalCount int           `json:"total_count"`
+	Page       int           `json:"page"`
+	Items      []PresentItem `json:"items,omitempty"`
+}

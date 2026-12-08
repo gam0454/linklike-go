@@ -192,6 +192,7 @@ type Present struct {
 	LifeTimeType     int
 	LifeTimeDays     *int
 	LifeTimeDate     *time.Time
+	ReceivedAt       *time.Time // nil while in the box
 }
 
 // Mission is the player's progress on one mission (missions.tsv id).
@@ -367,6 +368,11 @@ type Store interface {
 	// Presents returns the presents the user can still receive, newest
 	// first, skipping offset and returning at most limit.
 	Presents(userID int64, offset, limit int) ([]Present, error)
+	// PresentHistoryCount is how many presents the user has received.
+	PresentHistoryCount(userID int64) (int, error)
+	// PresentHistory returns the presents the user has received, latest
+	// first, skipping offset and returning at most limit.
+	PresentHistory(userID int64, offset, limit int) ([]Present, error)
 	// Present returns one present the user can still receive; ErrNotFound
 	// if it is not in their box (unknown, received or past its limit).
 	Present(userID int64, id string) (*Present, error)

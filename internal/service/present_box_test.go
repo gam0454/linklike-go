@@ -176,3 +176,45 @@ func TestPresentBoxSetItemAll(t *testing.T) {
 		t.Fatalf("card only = %+v, %v", r, err)
 	}
 }
+
+func TestPresentBoxGetHistory(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000})
+	for _, id := range []string{"a", "b", "c"} {
+		if err := users.AddPresent(u.ID, &userdata.Present{ID: id, ItemType: 3, ItemID: 3004000, Num: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := NewPresentBoxService(store, users)
+	if h, err := s.GetHistory(u, &dto.PresentBoxGetHistoryRequest{Page: 1}); err != nil || h.Items != nil || h.TotalCount != 0 {
+		t.Fatalf("empty history = %+v, %v", h, err)
+	}
+	for _, id := range []string{"b", "a"} {
+		if _, err := s.SetItem(u, &dto.PresentBoxSetItemRequest{DPresentBoxesID: id}); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h, err := s.GetHistory(u, &dto.PresentBoxGetHistoryRequest{Page: 1})
+	if err != nil || h.TotalCount != 2 || len(h.Items) != 2 || h.Items[0].DPresentBoxesID != "a" || h.Items[0].ReceiptedTime == nil {
+		t.Fatalf("history = %+v, %v", h, err)
+	}
+	if h, err := s.GetHistory(u, &dto.PresentBoxGetHistoryRequest{Page: 2}); err != nil || h.Items != nil {
+		t.Fatalf("page 2 = %+v, %v", h, err)
+	}
+	// The box keeps only c, which has no receipted time.
+	l, _ := s.GetList(u, &dto.PresentBoxGetListRequest{Page: 1})
+	if len(l.Items) != 1 || l.Items[0].DPresentBoxesID != "c" || l.Items[0].ReceiptedTime != nil {
+		t.Fatalf("box = %+v", l)
+	}
+}

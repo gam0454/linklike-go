@@ -1261,16 +1261,17 @@ func (s *SQLiteStore) PresentCount(userID int64) (int, error) {
 }
 
 const presentColumns = `id, item_type, item_id, num, comment, created_at, receipt_limit_time,
-	life_time_type, life_time_days, life_time_date`
+	life_time_type, life_time_days, life_time_date, received_at`
 
 func scanPresent(row interface{ Scan(...any) error }) (Present, error) {
 	var p Present
 	var created int64
-	var limitAt, lifeDate, lifeDays sql.NullInt64
+	var limitAt, lifeDate, lifeDays, received sql.NullInt64
 	if err := row.Scan(&p.ID, &p.ItemType, &p.ItemID, &p.Num, &p.Comment, &created, &limitAt,
-		&p.LifeTimeType, &lifeDays, &lifeDate); err != nil {
+		&p.LifeTimeType, &lifeDays, &lifeDate, &received); err != nil {
 		return p, err
 	}
+	p.ReceivedAt = fromNullMS(received)
 	p.CreatedAt = fromMS(created)
 	p.ReceiptLimitTime = fromNullMS(limitAt)
 	p.LifeTimeDate = fromNullMS(lifeDate)
@@ -1285,6 +1286,31 @@ func (s *SQLiteStore) Presents(userID int64, offset, limit int) ([]Present, erro
 	rows, err := s.db.Query(`SELECT `+presentColumns+`
 		FROM user_presents WHERE user_id = ? AND `+presentOpen+`
 		ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, userID, ms(time.Now()), limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Present{}
+	for rows.Next() {
+		p, err := scanPresent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) PresentHistoryCount(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM user_presents WHERE user_id = ? AND received_at IS NOT NULL`, userID).Scan(&n)
+	return n, err
+}
+
+func (s *SQLiteStore) PresentHistory(userID int64, offset, limit int) ([]Present, error) {
+	rows, err := s.db.Query(`SELECT `+presentColumns+`
+		FROM user_presents WHERE user_id = ? AND received_at IS NOT NULL
+		ORDER BY received_at DESC, created_at DESC, id LIMIT ? OFFSET ?`, userID, limit, offset)
 	if err != nil {
 		return nil, err
 	}
