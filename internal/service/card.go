@@ -60,8 +60,8 @@ const (
 )
 
 // userCardData combines the master card with the player's copy of it and the
-// player's fan levels with the card's character. Skill levels are not saved
-// yet: every skill is level 1.
+// player's fan levels with the card's character. School idol stage skill
+// levels are not saved yet: those skills are level 1.
 func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned userdata.Card, fan CharacterFan) dto.UserCardData {
 	maxStyle := 30
 	if r, ok := store.CardRarities.Get(card.Rarity); ok {
@@ -112,8 +112,8 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 		IsLimitBreak:     owned.LimitBreakTimes < cardMaxLimitBreakTimes,
 		IsStyleLevelUp:   false,
 		RhythmGameSkillList: []dto.RhythmGameSkillData{
-			{RhythmGameSkillType: enums.RhythmGameSkillTypeCenterSkill, SkillLevel: 1},
-			{RhythmGameSkillType: enums.RhythmGameSkillTypeNormalSkill, SkillLevel: 1},
+			{RhythmGameSkillType: enums.RhythmGameSkillTypeCenterSkill, SkillLevel: int64(max(owned.CenterSkillLevel, 1))},
+			{RhythmGameSkillType: enums.RhythmGameSkillTypeNormalSkill, SkillLevel: int64(max(owned.RhythmGameSkillLevel, 1))},
 		},
 	}
 }
@@ -189,6 +189,46 @@ func (s *CardService) StyleLevelUp(u *userdata.User, req *dto.StyleLevelUpReques
 		return dto.StyleLevelUpResponse{}, err
 	}
 	return dto.StyleLevelUpResponse{Result: true}, nil
+}
+
+// RhythmGameSkillLevelUp raises a card's center skill or skill to
+// skill_level, spending the items it costs (rhythmgameskilllvupitems.tsv
+// with the card's level up item series). The level must be above the
+// current one and have a cost row for every step; the levels gained count
+// for the skill level up missions.
+func (s *CardService) RhythmGameSkillLevelUp(u *userdata.User, req *dto.RhythmGameSkillLevelUpRequest) (dto.RhythmGameSkillLevelUpResponse, error) {
+	owned, card, err := s.ownedCard(u, req.DCardDatasID)
+	if err != nil {
+		return dto.RhythmGameSkillLevelUpResponse{}, err
+	}
+	var cur, series int
+	switch req.RhythmGameSkillType {
+	case enums.LevelUpTargetRhythmGameSkillTypeCenterSkill:
+		cur, series = max(owned.CenterSkillLevel, 1), card.CenterSkillLvUpItemID
+	case enums.LevelUpTargetRhythmGameSkillTypeRhythmGameSkill:
+		cur, series = max(owned.RhythmGameSkillLevel, 1), card.RhythmGameSkillLvUpItemID
+	default:
+		return dto.RhythmGameSkillLevelUpResponse{}, fmt.Errorf("bad rhythm_game_skill_type %d: %w", req.RhythmGameSkillType, ErrBadRequest)
+	}
+	to := req.SkillLevel
+	if to <= int64(cur) {
+		return dto.RhythmGameSkillLevelUpResponse{}, fmt.Errorf("card %q: skill level %d -> %d: %w", req.DCardDatasID, cur, to, ErrBadRequest)
+	}
+	costs, ok := s.store.SkillLvUpCost(series, cur, int(to))
+	if !ok {
+		return dto.RhythmGameSkillLevelUpResponse{}, fmt.Errorf("card %q: no cost to raise skill %d from %d to %d: %w", req.DCardDatasID, req.RhythmGameSkillType, cur, to, ErrBadRequest)
+	}
+	err = s.users.SetSkillLevel(u.ID, owned.CardDatasID, int(req.RhythmGameSkillType), cur, int(to), costs)
+	if errors.Is(err, userdata.ErrNotEnough) {
+		return dto.RhythmGameSkillLevelUpResponse{}, fmt.Errorf("card %q: %v: %w", req.DCardDatasID, err, ErrBadRequest)
+	}
+	if err != nil {
+		return dto.RhythmGameSkillLevelUpResponse{}, err
+	}
+	if err := addMissionProgress(s.store, s.users, u, enums.MissionConditionTotalSkillLevelUp, to-int64(cur)); err != nil {
+		return dto.RhythmGameSkillLevelUpResponse{}, err
+	}
+	return dto.RhythmGameSkillLevelUpResponse{Result: true}, nil
 }
 
 // ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does

@@ -36,6 +36,7 @@ type Store struct {
 	ChapterCategories     []ChapterMissionCategorysRecord // by CategoryID
 	ChapterRanks          []ChapterRanksRecord            // by RequirePoint
 	cardLevels            map[[2]int]*CardLevelsRecord    // by {level table, level}
+	skillLvUpCosts        map[[2]int]map[int]int64        // by {item series, from level}: item id to count
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -193,6 +194,15 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	s.SetCardLevels(levels)
+	lvUpItems, err := LoadMaster[RhythmGameSkillLvUpItemsRecord](masterDir, "rhythmgameskilllvupitems.tsv")
+	if err != nil {
+		return nil, err
+	}
+	lvUpDetails, err := LoadMaster[RhythmGameSkillLvUpItemDetailsRecord](masterDir, "rhythmgameskilllvupitemdetails.tsv")
+	if err != nil {
+		return nil, err
+	}
+	s.SetSkillLvUpCosts(lvUpItems, lvUpDetails)
 	if s.Items, err = loadOrdered(masterDir, "items.tsv", func(r *ItemsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
@@ -352,6 +362,39 @@ func (s *Store) SetCardLevels(levels []CardLevelsRecord) {
 	for i := range levels {
 		s.cardLevels[[2]int{levels[i].Rarity, levels[i].Level}] = &levels[i]
 	}
+}
+
+// SetSkillLvUpCosts sets the rhythm game skill level up costs
+// (rhythmgameskilllvupitems.tsv and rhythmgameskilllvupitemdetails.tsv rows).
+func (s *Store) SetSkillLvUpCosts(items []RhythmGameSkillLvUpItemsRecord, details []RhythmGameSkillLvUpItemDetailsRecord) {
+	bySeries := map[int]map[int]int64{}
+	for _, d := range details {
+		if bySeries[d.ItemDetailSeriesID] == nil {
+			bySeries[d.ItemDetailSeriesID] = map[int]int64{}
+		}
+		bySeries[d.ItemDetailSeriesID][d.CostItemsID] += d.CostNum
+	}
+	s.skillLvUpCosts = make(map[[2]int]map[int]int64, len(items))
+	for _, it := range items {
+		s.skillLvUpCosts[[2]int{it.ItemSeriesID, it.SkillLevel}] = bySeries[it.ItemDetailSeriesID]
+	}
+}
+
+// SkillLvUpCost is what raising a rhythm game skill of level up item series
+// itemSeriesID from level `from` to `to` costs, item id to count; false if
+// a step in between has no cost row (the level is past the max).
+func (s *Store) SkillLvUpCost(itemSeriesID, from, to int) (map[int]int64, bool) {
+	total := map[int]int64{}
+	for lv := from; lv < to; lv++ {
+		step, ok := s.skillLvUpCosts[[2]int{itemSeriesID, lv}]
+		if !ok {
+			return nil, false
+		}
+		for id, n := range step {
+			total[id] += n
+		}
+	}
+	return total, true
 }
 
 func cardLevelTable(rarity int) int {

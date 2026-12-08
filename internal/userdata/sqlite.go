@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"link-like-lovelive/internal/util"
@@ -192,6 +194,9 @@ var migrations = []string{
 		substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
 		substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)));
 	CREATE UNIQUE INDEX user_cards_uid ON user_cards (card_uid);`,
+	// Rhythm game skill levels of owned cards (center skill, skill).
+	`ALTER TABLE user_cards ADD COLUMN center_skill_level INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE user_cards ADD COLUMN rhythm_game_skill_level INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -322,7 +327,8 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 		return nil, err
 	}
 
-	cardStmt, err := tx.Prepare(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at, card_uid) VALUES (?, ?, ?, ?, ?, ?)`)
+	cardStmt, err := tx.Prepare(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at, card_uid,
+		center_skill_level, rhythm_game_skill_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +338,8 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 		if uid == "" {
 			uid = util.NewUUID()
 		}
-		if _, err := cardStmt.Exec(u.ID, c.CardDatasID, c.StyleLevel, c.LimitBreakTimes, ms(now), uid); err != nil {
+		if _, err := cardStmt.Exec(u.ID, c.CardDatasID, c.StyleLevel, c.LimitBreakTimes, ms(now), uid,
+			max(c.CenterSkillLevel, 1), max(c.RhythmGameSkillLevel, 1)); err != nil {
 			return nil, fmt.Errorf("card %d: %w", c.CardDatasID, err)
 		}
 	}
@@ -395,7 +402,8 @@ func (s *SQLiteStore) CompletedTutorials(userID int64) ([]int, error) {
 }
 
 func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
-	rows, err := s.db.Query(`SELECT card_uid, card_datas_id, style_level, limit_break_times, created_at
+	rows, err := s.db.Query(`SELECT card_uid, card_datas_id, style_level, limit_break_times, created_at,
+		center_skill_level, rhythm_game_skill_level
 		FROM user_cards WHERE user_id = ? ORDER BY created_at, card_datas_id`, userID)
 	if err != nil {
 		return nil, err
@@ -405,7 +413,8 @@ func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
 	for rows.Next() {
 		var c Card
 		var created int64
-		if err := rows.Scan(&c.ID, &c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created); err != nil {
+		if err := rows.Scan(&c.ID, &c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created,
+			&c.CenterSkillLevel, &c.RhythmGameSkillLevel); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = fromMS(created)
@@ -770,6 +779,43 @@ func (s *SQLiteStore) SetStyleLevel(userID int64, cardDatasID, from, to, itemID 
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE user_cards SET style_level = ? WHERE user_id = ? AND card_datas_id = ?`, to, userID, cardDatasID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// skillLevelColumns are the user_cards columns of the rhythm game skill
+// levels, by RhythmGameSkillType code.
+var skillLevelColumns = map[int]string{1: "center_skill_level", 2: "rhythm_game_skill_level"}
+
+func (s *SQLiteStore) SetSkillLevel(userID int64, cardDatasID, skillType, from, to int, costs map[int]int64) error {
+	col, ok := skillLevelColumns[skillType]
+	if !ok {
+		return fmt.Errorf("unknown skill type %d", skillType)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var level int
+	err = tx.QueryRow(`SELECT `+col+` FROM user_cards WHERE user_id = ? AND card_datas_id = ?`, userID, cardDatasID).Scan(&level)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if level != from {
+		return fmt.Errorf("skill level is %d, not %d: %w", level, from, ErrNotEnough)
+	}
+	now := time.Now()
+	for _, itemID := range slices.Sorted(maps.Keys(costs)) {
+		if err := spendItem(tx, userID, itemID, costs[itemID], now); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE user_cards SET `+col+` = ? WHERE user_id = ? AND card_datas_id = ?`, to, userID, cardDatasID); err != nil {
 		return err
 	}
 	return tx.Commit()

@@ -90,3 +90,13 @@ type StyleLevelUpRequest struct {
 type StyleLevelUpResponse struct {
 	Result bool `json:"result"`
 }
+
+type RhythmGameSkillLevelUpRequest struct {
+	DCardDatasID        string                                 `json:"d_card_datas_id"`
+	RhythmGameSkillType enums.LevelUpTargetRhythmGameSkillType `json:"rhythm_game_skill_type"`
+	SkillLevel          int64                                  `json:"skill_level"`
+}
+
+type RhythmGameSkillLevelUpResponse struct {
+	Result bool `json:"result"`
+}

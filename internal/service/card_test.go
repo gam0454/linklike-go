@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
@@ -70,5 +71,86 @@ func TestStyleLevelUp(t *testing.T) {
 	}
 	if m, _ := users.Missions(u.ID); m[20300001].AchievedNum != 2 {
 		t.Fatalf("missions = %+v", m)
+	}
+}
+
+func TestRhythmGameSkillLevelUp(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"},
+		Cards: []userdata.Card{{ID: "card-uid", CardDatasID: 100, StyleLevel: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []userdata.Item{{ID: "a", ItemID: 3006001, Num: 10}, {ID: "b", ItemID: 3006111, Num: 40}} {
+		if err := users.AddItem(u.ID, &it); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := fanTestStore()
+	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
+	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CharactersID: 1021, CenterSkillLvUpItemID: 32, RhythmGameSkillLvUpItemID: 31})
+	store.CardRarities = gamedata.NewOrderedMap[int, *gamedata.CardRaritiesRecord]()
+	store.SetSkillLvUpCosts(
+		[]gamedata.RhythmGameSkillLvUpItemsRecord{
+			{ItemSeriesID: 31, SkillLevel: 1, ItemDetailSeriesID: 31001},
+			{ItemSeriesID: 31, SkillLevel: 2, ItemDetailSeriesID: 31002},
+			{ItemSeriesID: 32, SkillLevel: 1, ItemDetailSeriesID: 32001},
+		},
+		[]gamedata.RhythmGameSkillLvUpItemDetailsRecord{
+			{ItemDetailSeriesID: 31001, CostItemsID: 3006001, CostNum: 1},
+			{ItemDetailSeriesID: 31001, CostItemsID: 3006111, CostNum: 15},
+			{ItemDetailSeriesID: 31002, CostItemsID: 3006001, CostNum: 3},
+			{ItemDetailSeriesID: 31002, CostItemsID: 3006111, CostNum: 30},
+			{ItemDetailSeriesID: 32001, CostItemsID: 3006001, CostNum: 2},
+		},
+	)
+	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
+	store.Missions.Put(20410002, &gamedata.MissionsRecord{ID: 20410002, MissionType: 2, MissionConditionType: 41, MissionConditionNum: 3})
+	s := NewCardService(store, users, NewFanLevelService(store, users))
+	up := func(typ enums.LevelUpTargetRhythmGameSkillType, lv int64) error {
+		_, err := s.RhythmGameSkillLevelUp(u, &dto.RhythmGameSkillLevelUpRequest{DCardDatasID: "card-uid", RhythmGameSkillType: typ, SkillLevel: lv})
+		return err
+	}
+
+	// Past the cost table, back down, unknown type, and too expensive (1->3 needs 45).
+	for _, c := range []struct {
+		typ enums.LevelUpTargetRhythmGameSkillType
+		lv  int64
+	}{{2, 4}, {2, 1}, {3, 2}, {2, 3}} {
+		if err := up(c.typ, c.lv); !errors.Is(err, ErrBadRequest) {
+			t.Fatalf("type %d level %d: %v", c.typ, c.lv, err)
+		}
+	}
+	if err := up(2, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := up(1, 2); err != nil {
+		t.Fatal(err)
+	}
+	cards, _ := users.Cards(u.ID)
+	if c := cards[0]; c.RhythmGameSkillLevel != 2 || c.CenterSkillLevel != 2 || c.StyleLevel != 1 {
+		t.Fatalf("card = %+v", c)
+	}
+	if a, _ := itemCount(users, u, 3006001); a != 7 {
+		t.Fatalf("3006001 left = %d", a)
+	}
+	if b, _ := itemCount(users, u, 3006111); b != 25 {
+		t.Fatalf("3006111 left = %d", b)
+	}
+	if m, _ := users.Missions(u.ID); m[20410002].AchievedNum != 2 {
+		t.Fatalf("missions = %+v", m)
+	}
+	list, err := s.GetList(u, &dto.CardGetListRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sk := list.UserCardDataList[0].RhythmGameSkillList; sk[0].SkillLevel != 2 || sk[1].SkillLevel != 2 {
+		t.Fatalf("skill list = %+v", sk)
 	}
 }

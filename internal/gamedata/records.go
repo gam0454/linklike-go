@@ -494,3 +494,23 @@ type CommonMissionsRecord struct {
 	StartTime         time.Time
 	EndTime           time.Time
 }
+
+// RhythmGameSkillLvUpItemsRecord is rhythmgameskilllvupitems.tsv: for a
+// level up item series (carddatas center_skill_lv_up_item_id or
+// rhythm_game_skill_lv_up_item_id), the cost series of raising a skill from
+// SkillLevel to the next level.
+type RhythmGameSkillLvUpItemsRecord struct {
+	ID                 int
+	ItemSeriesID       int
+	SkillLevel         int
+	ItemDetailSeriesID int
+}
+
+// RhythmGameSkillLvUpItemDetailsRecord is
+// rhythmgameskilllvupitemdetails.tsv: one item of a cost series.
+type RhythmGameSkillLvUpItemDetailsRecord struct {
+	ID                 int
+	ItemDetailSeriesID int
+	CostItemsID        int
+	CostNum            int64
+}

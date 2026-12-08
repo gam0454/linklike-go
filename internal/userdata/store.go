@@ -44,6 +44,9 @@ type Card struct {
 	StyleLevel      int
 	LimitBreakTimes int
 	CreatedAt       time.Time
+	// Rhythm game skill levels; 0 in a NewUser means 1.
+	CenterSkillLevel     int
+	RhythmGameSkillLevel int
 }
 
 // Deck is one rhythm game deck. Cards are ordered by SlotNo.
@@ -299,6 +302,11 @@ type Store interface {
 	// not spent. ErrNotEnough if the user holds less, or the card's style
 	// level is no longer `from`; ErrNotFound if the user lacks the card.
 	SetStyleLevel(userID int64, cardDatasID, from, to, itemID int, cost int64) error
+	// SetSkillLevel raises a rhythm game skill level (skillType: 1 center
+	// skill, 2 skill) of the user's card cardDatasID from `from` to `to`,
+	// spending costs (item id to count) like SetStyleLevel, in one
+	// transaction. Errors as SetStyleLevel.
+	SetSkillLevel(userID int64, cardDatasID, skillType, from, to int, costs map[int]int64) error
 
 	// Missions returns the user's mission progress by mission id; missions
 	// without progress are absent.

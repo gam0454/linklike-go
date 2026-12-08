@@ -21,6 +21,18 @@ func MusicMasteryBonusIdFromInt(v int) *MusicMasteryBonusId {
 	return nil
 }
 
+// LevelUpTargetRhythmGameSkillType is the rhythm game skill a skill level
+// up raises.
+type LevelUpTargetRhythmGameSkillType int
+
+const (
+	LevelUpTargetRhythmGameSkillTypeCenterSkill     LevelUpTargetRhythmGameSkillType = 1
+	LevelUpTargetRhythmGameSkillTypeRhythmGameSkill LevelUpTargetRhythmGameSkillType = 2
+)
+
+// Valid reports whether e is one of the defined values.
+func (e LevelUpTargetRhythmGameSkillType) Valid() bool { return oneOf(int(e), 1, 2) }
+
 type RhythmGameSkillType int
 
 const (
