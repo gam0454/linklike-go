@@ -16,4 +16,5 @@ func registerRhythmGame(mux *http.ServeMux, store *gamedata.Store, users userdat
 	mux.HandleFunc("POST /v1/rhythm_game_live/set_finish", postAs(userRequired, s.SetFinish))
 	mux.HandleFunc("POST /v1/rhythm_game_live/set_retire", noBodyAs(userRequired, s.SetRetire))
 	mux.HandleFunc("POST /v1/rhythm_game_deck/modify_deck_list", postAs(userRequired, s.ModifyDeckList))
+	mux.HandleFunc("POST /v1/rhythm_game_deck/set_reset_deck", postAs(userRequired, s.SetResetDeck))
 }

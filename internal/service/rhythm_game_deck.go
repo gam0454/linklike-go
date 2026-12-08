@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"slices"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/userdata"
@@ -56,4 +57,17 @@ func (s *RhythmGameService) ModifyDeckList(u *userdata.User, req *dto.RhythmGame
 		decks = append(decks, d)
 	}
 	return dto.Empty{}, s.users.SetDeckCards(u.ID, decks)
+}
+
+// SetResetDeck empties every slot of u's deck deck_no; the deck keeps its id
+// and name. The response has no body fields.
+func (s *RhythmGameService) SetResetDeck(u *userdata.User, req *dto.RhythmGameDeckSetResetRequest) (dto.Empty, error) {
+	decks, err := s.users.Decks(u.ID)
+	if err != nil {
+		return dto.Empty{}, err
+	}
+	if !slices.ContainsFunc(decks, func(d userdata.Deck) bool { return d.DeckNo == req.DeckNo }) {
+		return dto.Empty{}, fmt.Errorf("no deck %d: %w", req.DeckNo, ErrBadRequest)
+	}
+	return dto.Empty{}, s.users.SetDeckCards(u.ID, []userdata.Deck{{DeckNo: req.DeckNo}})
 }

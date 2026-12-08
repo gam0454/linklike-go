@@ -2,12 +2,14 @@ package service
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
 
+	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
@@ -106,3 +108,35 @@ func TestAutoPlayTicketResetsAt4JST(t *testing.T) {
 }
 
 func openRaw(path string) (*sql.DB, error) { return sql.Open("sqlite", path) }
+
+func TestSetResetDeck(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"},
+		Cards: []userdata.Card{{CardDatasID: 100, StyleLevel: 1}},
+		Decks: []userdata.Deck{{DeckNo: 1, DeckID: "deck-1", Name: "My Deck", Cards: []userdata.DeckCard{{SlotNo: 1, DeckCardID: "dc-1", CardDatasID: 100}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	s := NewRhythmGameService(store, users, NewFanLevelService(store, users))
+
+	if _, err := s.SetResetDeck(u, &dto.RhythmGameDeckSetResetRequest{DeckNo: 2}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("missing deck: %v", err)
+	}
+	if _, err := s.SetResetDeck(u, &dto.RhythmGameDeckSetResetRequest{DeckNo: 1}); err != nil {
+		t.Fatal(err)
+	}
+	decks, err := users.Decks(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decks) != 1 || decks[0].DeckID != "deck-1" || decks[0].Name != "My Deck" || len(decks[0].Cards) != 0 {
+		t.Fatalf("decks = %+v", decks)
+	}
+}

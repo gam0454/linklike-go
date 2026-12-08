@@ -160,6 +160,10 @@ type ModifyRhythmGameDeck struct {
 	DeckCardList []ModifyRhythmGameDeckCard `json:"deck_card_list"`
 }
 
+type RhythmGameDeckSetResetRequest struct {
+	DeckNo int `json:"deck_no"`
+}
+
 type RhythmGameDeckModifyDeckListRequest struct {
 	ModifyDeckList []ModifyRhythmGameDeck `json:"modify_deck_list"`
 }
