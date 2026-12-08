@@ -11,3 +11,15 @@ const (
 
 // Valid reports whether e is one of the defined values.
 func (e LifeTimeType) Valid() bool { return oneOf(int(e), 0, 1, 2) }
+
+// ReceiptStatus is the result of receiving presents
+// (PresentBoxSceneController.RECEIPTSTATUS).
+type ReceiptStatus int
+
+const (
+	ReceiptStatusFailed  ReceiptStatus = 0
+	ReceiptStatusSuccess ReceiptStatus = 1
+)
+
+// Valid reports whether e is one of the defined values.
+func (e ReceiptStatus) Valid() bool { return oneOf(int(e), 0, 1) }

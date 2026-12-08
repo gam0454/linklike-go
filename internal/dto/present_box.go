@@ -51,3 +51,22 @@ type PresentItem struct {
 	ErrorMessage     string               `json:"error_message"`
 	ErrorTitle       string               `json:"error_title"`
 }
+
+type PresentBoxSetItemRequest struct {
+	DPresentBoxesID string `json:"d_present_boxes_id"`
+}
+
+type GradeUpData struct {
+	BeforeGradeNum int `json:"before_grade_num"`
+	AfterGradeNum  int `json:"after_grade_num"`
+}
+
+// PresentBoxSetItemResponse: result is the client's RECEIPTSTATUS
+// (enums.ReceiptStatus).
+type PresentBoxSetItemResponse struct {
+	Result                   enums.ReceiptStatus `json:"result"`
+	ReceiptSuccessItem       *PresentItem        `json:"receipt_success_item"`
+	ReceiptFailedItem        *PresentItem        `json:"receipt_failed_item"`
+	GradeUpData              *GradeUpData        `json:"grade_up_data"`
+	IsNotReceivedGradeReward bool                `json:"is_not_received_grade_reward"`
+}

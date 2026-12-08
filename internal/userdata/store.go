@@ -367,6 +367,13 @@ type Store interface {
 	// Presents returns the presents the user can still receive, newest
 	// first, skipping offset and returning at most limit.
 	Presents(userID int64, offset, limit int) ([]Present, error)
+	// Present returns one present the user can still receive; ErrNotFound
+	// if it is not in their box (unknown, received or past its limit).
+	Present(userID int64, id string) (*Present, error)
+	// ReceivePresent marks present id received at `at` and grants items
+	// (as AddItem) and jewelFree free SIsCa, in one transaction.
+	// ErrNotFound if the present can no longer be received.
+	ReceivePresent(userID int64, id string, at time.Time, items []Item, jewelFree int64) error
 
 	// ReceiveMission marks the user's reward of missionID as taken and
 	// grants items (as AddItem), in one transaction. ErrNotEnough if it was

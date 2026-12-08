@@ -67,3 +67,69 @@ func TestPresentBoxGetList(t *testing.T) {
 		t.Fatalf("page 0: %v", err)
 	}
 }
+
+func TestPresentBoxSetItem(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a", JewelFree: 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000})
+	store.Items.Put(3001002, &gamedata.ItemsRecord{ID: 3001002})
+	store.Items.Put(freeSiscaItemID, &gamedata.ItemsRecord{ID: freeSiscaItemID})
+	days := 7
+	for _, p := range []userdata.Present{
+		{ID: "pt", ItemType: 3, ItemID: 3004000, Num: 500},
+		{ID: "ticket", ItemType: 3, ItemID: 3001002, Num: 2, LifeTimeType: 1, LifeTimeDays: &days},
+		{ID: "sisca", ItemType: 3, ItemID: freeSiscaItemID, Num: 300},
+		{ID: "card", ItemType: 2, ItemID: 10213010, Num: 1},
+	} {
+		if err := users.AddPresent(u.ID, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := NewPresentBoxService(store, users)
+	set := func(id string) (dto.PresentBoxSetItemResponse, error) {
+		return s.SetItem(u, &dto.PresentBoxSetItemRequest{DPresentBoxesID: id})
+	}
+
+	r, err := set("pt")
+	if err != nil || r.Result != 1 || r.ReceiptSuccessItem == nil || r.ReceiptSuccessItem.ReceiptedTime == nil || r.ReceiptFailedItem != nil {
+		t.Fatalf("pt = %+v, %v", r, err)
+	}
+	if n, _ := itemCount(users, u, 3004000); n != 500 {
+		t.Fatalf("style pt = %d", n)
+	}
+	if _, err := set("pt"); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("twice: %v", err)
+	}
+	if r, err := set("ticket"); err != nil || r.Result != 1 {
+		t.Fatalf("ticket = %+v, %v", r, err)
+	}
+	items, _ := users.Items(u.ID)
+	for _, it := range items {
+		if it.ItemID == 3001002 && (it.LimitDateTime == nil || it.LimitDateTime.Before(time.Now().AddDate(0, 0, 6))) {
+			t.Fatalf("ticket limit = %v", it.LimitDateTime)
+		}
+	}
+	if r, err := set("sisca"); err != nil || r.Result != 1 {
+		t.Fatalf("sisca = %+v, %v", r, err)
+	}
+	if got, _ := users.UserByPlayerID("PLAYER_A"); got.JewelFree != 310 {
+		t.Fatalf("jewel free = %d", got.JewelFree)
+	}
+	// A card cannot be received yet: it stays in the box.
+	r, err = set("card")
+	if err != nil || r.Result != 0 || r.ReceiptFailedItem == nil || r.ReceiptSuccessItem != nil {
+		t.Fatalf("card = %+v, %v", r, err)
+	}
+	if n, _ := users.PresentCount(u.ID); n != 1 {
+		t.Fatalf("presents left = %d", n)
+	}
+}

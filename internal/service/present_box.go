@@ -1,12 +1,16 @@
 package service
 
 import (
+	"errors"
 	"fmt"
+	"log"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
+	"link-like-lovelive/internal/util"
 )
 
 // presentPageSize is how many presents one present_box/get_list page holds.
@@ -42,24 +46,92 @@ func (s *PresentBoxService) GetList(u *userdata.User, req *dto.PresentBoxGetList
 	}
 	var items []dto.PresentItem
 	for _, p := range presents {
-		name := ""
-		if it, ok := s.store.Items.Get(p.ItemID); ok {
-			name = it.Name
-		}
-		items = append(items, dto.PresentItem{
-			DPresentBoxesID:  p.ID,
-			ItemType:         enums.ItemType(p.ItemType),
-			ItemID:           p.ItemID,
-			Name:             name,
-			Comment:          p.Comment,
-			Num:              p.Num,
-			GetTime:          p.CreatedAt,
-			ReceiptLimitTime: p.ReceiptLimitTime,
-			LifeTimeType:     enums.LifeTimeType(p.LifeTimeType),
-			LifeTimeDays:     p.LifeTimeDays,
-			LifeTimeDate:     p.LifeTimeDate,
-		})
+		items = append(items, s.presentItem(&p))
 	}
 	rest := max(0, total-(req.Page-1)*presentPageSize)
 	return dto.PresentBoxGetListResponse{TotalCount: rest, Page: req.Page, Items: items}, nil
+}
+
+func (s *PresentBoxService) presentItem(p *userdata.Present) dto.PresentItem {
+	name := ""
+	if it, ok := s.store.Items.Get(p.ItemID); ok {
+		name = it.Name
+	}
+	return dto.PresentItem{
+		DPresentBoxesID:  p.ID,
+		ItemType:         enums.ItemType(p.ItemType),
+		ItemID:           p.ItemID,
+		Name:             name,
+		Comment:          p.Comment,
+		Num:              p.Num,
+		GetTime:          p.CreatedAt,
+		ReceiptLimitTime: p.ReceiptLimitTime,
+		LifeTimeType:     enums.LifeTimeType(p.LifeTimeType),
+		LifeTimeDays:     p.LifeTimeDays,
+		LifeTimeDate:     p.LifeTimeDate,
+	}
+}
+
+// freeSiscaItemID is SIsCa (items.tsv), kept as the user's free jewels
+// rather than as an item stack.
+const freeSiscaItemID = 1002001
+
+// SetItem receives one present. Items (item types 1 and 3) go to u's
+// items, lasting as the present's life time says; free SIsCa goes to u's
+// jewels. Other kinds (cards, songs, ...) cannot be received yet: the
+// present stays in the box and comes back as receipt_failed_item.
+func (s *PresentBoxService) SetItem(u *userdata.User, req *dto.PresentBoxSetItemRequest) (dto.PresentBoxSetItemResponse, error) {
+	p, err := s.users.Present(u.ID, req.DPresentBoxesID)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return dto.PresentBoxSetItemResponse{}, fmt.Errorf("present %q is not in the box: %w", req.DPresentBoxesID, ErrBadRequest)
+	}
+	if err != nil {
+		return dto.PresentBoxSetItemResponse{}, err
+	}
+	item := s.presentItem(p)
+	now := time.Now()
+	ok, err := s.receive(u, p, now)
+	if err != nil {
+		return dto.PresentBoxSetItemResponse{}, err
+	}
+	if !ok {
+		return dto.PresentBoxSetItemResponse{Result: enums.ReceiptStatusFailed, ReceiptFailedItem: &item}, nil
+	}
+	item.ReceiptedTime = &now
+	return dto.PresentBoxSetItemResponse{Result: enums.ReceiptStatusSuccess, ReceiptSuccessItem: &item}, nil
+}
+
+// receive grants present p to u at now; false (and nothing changed) if it
+// is of a kind that cannot be received yet.
+func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now time.Time) (bool, error) {
+	var items []userdata.Item
+	var jewels int64
+	switch t := enums.ItemType(p.ItemType); {
+	case p.ItemID == freeSiscaItemID:
+		jewels = int64(p.Num)
+	case t == enums.ItemTypeItem || t == enums.ItemTypeAppResource:
+		if _, ok := s.store.Items.Get(p.ItemID); !ok {
+			log.Printf("present %s: item %d is not in items.tsv", p.ID, p.ItemID)
+			return false, nil
+		}
+		it := userdata.Item{ID: util.NewUUID(), ItemID: p.ItemID, Num: p.Num}
+		switch enums.LifeTimeType(p.LifeTimeType) {
+		case enums.LifeTimeTypeFixedTerm:
+			if p.LifeTimeDays != nil {
+				limit := now.AddDate(0, 0, *p.LifeTimeDays)
+				it.LimitDateTime = &limit
+			}
+		case enums.LifeTimeTypeSpecifyDateTime:
+			it.LimitDateTime = p.LifeTimeDate
+		}
+		items = append(items, it)
+	default:
+		log.Printf("present %s: item type %d cannot be received yet", p.ID, p.ItemType)
+		return false, nil
+	}
+	err := s.users.ReceivePresent(u.ID, p.ID, now, items, jewels)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return false, fmt.Errorf("present %q is no longer in the box: %w", p.ID, ErrBadRequest)
+	}
+	return err == nil, err
 }

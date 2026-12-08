@@ -1260,9 +1260,29 @@ func (s *SQLiteStore) PresentCount(userID int64) (int, error) {
 	return n, err
 }
 
+const presentColumns = `id, item_type, item_id, num, comment, created_at, receipt_limit_time,
+	life_time_type, life_time_days, life_time_date`
+
+func scanPresent(row interface{ Scan(...any) error }) (Present, error) {
+	var p Present
+	var created int64
+	var limitAt, lifeDate, lifeDays sql.NullInt64
+	if err := row.Scan(&p.ID, &p.ItemType, &p.ItemID, &p.Num, &p.Comment, &created, &limitAt,
+		&p.LifeTimeType, &lifeDays, &lifeDate); err != nil {
+		return p, err
+	}
+	p.CreatedAt = fromMS(created)
+	p.ReceiptLimitTime = fromNullMS(limitAt)
+	p.LifeTimeDate = fromNullMS(lifeDate)
+	if lifeDays.Valid {
+		d := int(lifeDays.Int64)
+		p.LifeTimeDays = &d
+	}
+	return p, nil
+}
+
 func (s *SQLiteStore) Presents(userID int64, offset, limit int) ([]Present, error) {
-	rows, err := s.db.Query(`SELECT id, item_type, item_id, num, comment, created_at, receipt_limit_time,
-		life_time_type, life_time_days, life_time_date
+	rows, err := s.db.Query(`SELECT `+presentColumns+`
 		FROM user_presents WHERE user_id = ? AND `+presentOpen+`
 		ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, userID, ms(time.Now()), limit, offset)
 	if err != nil {
@@ -1271,23 +1291,52 @@ func (s *SQLiteStore) Presents(userID int64, offset, limit int) ([]Present, erro
 	defer rows.Close()
 	out := []Present{}
 	for rows.Next() {
-		var p Present
-		var created int64
-		var limitAt, lifeDate, lifeDays sql.NullInt64
-		if err := rows.Scan(&p.ID, &p.ItemType, &p.ItemID, &p.Num, &p.Comment, &created, &limitAt,
-			&p.LifeTimeType, &lifeDays, &lifeDate); err != nil {
+		p, err := scanPresent(rows)
+		if err != nil {
 			return nil, err
-		}
-		p.CreatedAt = fromMS(created)
-		p.ReceiptLimitTime = fromNullMS(limitAt)
-		p.LifeTimeDate = fromNullMS(lifeDate)
-		if lifeDays.Valid {
-			d := int(lifeDays.Int64)
-			p.LifeTimeDays = &d
 		}
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Present(userID int64, id string) (*Present, error) {
+	p, err := scanPresent(s.db.QueryRow(`SELECT `+presentColumns+`
+		FROM user_presents WHERE user_id = ? AND id = ? AND `+presentOpen, userID, id, ms(time.Now())))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (s *SQLiteStore) ReceivePresent(userID int64, id string, at time.Time, items []Item, jewelFree int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE user_presents SET received_at = ? WHERE user_id = ? AND id = ? AND `+presentOpen,
+		ms(at), userID, id, ms(at))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	for i := range items {
+		if err := addItem(tx, userID, &items[i]); err != nil {
+			return err
+		}
+	}
+	if jewelFree != 0 {
+		if _, err := tx.Exec(`UPDATE users SET jewel_free = jewel_free + ? WHERE id = ?`, jewelFree, userID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func nullMS(t *time.Time) any {
