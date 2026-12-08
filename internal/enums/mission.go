@@ -1,0 +1,19 @@
+package enums
+
+// MissionType is missions.tsv mission_type.
+type MissionType int
+
+const (
+	MissionTypeDaily                            MissionType = 1
+	MissionTypeWeekly                           MissionType = 2
+	MissionTypeMain                             MissionType = 3
+	MissionTypeLimited                          MissionType = 4
+	MissionTypeLiveGrandPrix                    MissionType = 5
+	MissionTypeBeginnerMissionSchoolConectStory MissionType = 91
+	MissionTypeBeginnerMissionSchoolStage       MissionType = 92
+	MissionTypeBeginnerMissionCustom            MissionType = 93
+	MissionTypeStepUpBeginnerMissionRhythmGame  MissionType = 94
+)
+
+// Valid reports whether e is one of the defined values.
+func (e MissionType) Valid() bool { return oneOf(int(e), 1, 2, 3, 4, 5, 91, 92, 93, 94) }

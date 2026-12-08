@@ -1,0 +1,852 @@
+package userdata
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// migrations are applied in order, once each; the number of applied ones is
+// kept in schema_migrations. Only ever append: an installed app's database is
+// upgraded by running the entries it has not seen yet.
+var migrations = []string{
+	`CREATE TABLE users (
+		id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+		player_id          TEXT    NOT NULL UNIQUE,
+		device_specific_id TEXT    NOT NULL UNIQUE,
+		name               TEXT    NOT NULL,
+		comment            TEXT    NOT NULL,
+		fan_level          INTEGER NOT NULL,
+		jewel_free         INTEGER NOT NULL,
+		jewel_paid_apple   INTEGER NOT NULL,
+		jewel_paid_google  INTEGER NOT NULL,
+		terms_approved     INTEGER NOT NULL,
+		created_at         INTEGER NOT NULL,
+		last_login_at      INTEGER NOT NULL
+	);
+	CREATE TABLE user_tutorials (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		tutorial_id  INTEGER NOT NULL,
+		completed_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, tutorial_id)
+	);
+	CREATE TABLE user_cards (
+		user_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		card_datas_id     INTEGER NOT NULL,
+		style_level       INTEGER NOT NULL,
+		limit_break_times INTEGER NOT NULL,
+		created_at        INTEGER NOT NULL,
+		PRIMARY KEY (user_id, card_datas_id)
+	);
+	CREATE TABLE user_decks (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		deck_no INTEGER NOT NULL,
+		deck_id TEXT    NOT NULL,
+		name    TEXT    NOT NULL,
+		PRIMARY KEY (user_id, deck_no)
+	);
+	CREATE TABLE user_deck_cards (
+		user_id       INTEGER NOT NULL,
+		deck_no       INTEGER NOT NULL,
+		slot_no       INTEGER NOT NULL,
+		deck_card_id  TEXT    NOT NULL,
+		card_datas_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, deck_no, slot_no),
+		FOREIGN KEY (user_id, deck_no) REFERENCES user_decks(user_id, deck_no) ON DELETE CASCADE
+	);`,
+	`CREATE TABLE user_credentials (
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		provider   INTEGER NOT NULL,
+		salt       BLOB    NOT NULL,
+		hash       BLOB    NOT NULL,
+		iterations INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, provider)
+	);`,
+	`CREATE TABLE user_my_designs (
+		id          TEXT    PRIMARY KEY,
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		design_type INTEGER NOT NULL,
+		parts_info  TEXT    NOT NULL,
+		name        TEXT    NOT NULL,
+		created_at  INTEGER NOT NULL,
+		updated_at  INTEGER NOT NULL
+	);
+	CREATE INDEX user_my_designs_user ON user_my_designs (user_id, design_type, created_at);`,
+	`CREATE TABLE user_fan_points (
+		id           INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		character_id INTEGER NOT NULL,
+		season_id    INTEGER NOT NULL,
+		earn_type    INTEGER NOT NULL,
+		point        INTEGER NOT NULL,
+		message      TEXT    NOT NULL,
+		created_at   INTEGER NOT NULL
+	);
+	CREATE INDEX user_fan_points_user ON user_fan_points (user_id, character_id, created_at);
+	CREATE INDEX user_fan_points_character ON user_fan_points (character_id, user_id);`,
+	`CREATE TABLE user_music_plays (
+		user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		musics_id      INTEGER NOT NULL,
+		play_count     INTEGER NOT NULL,
+		latest_play_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, musics_id)
+	);`,
+	`CREATE TABLE user_stickers (
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		sticker_id INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, sticker_id)
+	);`,
+	`CREATE TABLE user_rhythm_game (
+		user_id                      INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		star_total_count             INTEGER NOT NULL DEFAULT 0,
+		received_total_mission_order INTEGER NOT NULL DEFAULT 0,
+		auto_play_used               INTEGER NOT NULL DEFAULT 0,
+		auto_play_day                TEXT    NOT NULL DEFAULT ''
+	);
+	CREATE TABLE user_rhythm_musics (
+		user_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		music_id          INTEGER NOT NULL,
+		mastery_level     INTEGER NOT NULL DEFAULT 1,
+		mastery_exp       INTEGER NOT NULL DEFAULT 0,
+		high_score        INTEGER NOT NULL DEFAULT 0,
+		high_score_status INTEGER NOT NULL DEFAULT 0,
+		learned_at        INTEGER NOT NULL,
+		PRIMARY KEY (user_id, music_id)
+	);
+	CREATE TABLE user_rhythm_music_scores (
+		user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		music_id        INTEGER NOT NULL,
+		difficulty      INTEGER NOT NULL,
+		technical_score INTEGER NOT NULL DEFAULT 0,
+		best_combo      INTEGER NOT NULL DEFAULT 0,
+		combo_status    INTEGER NOT NULL DEFAULT 0,
+		clear_lamp      INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, music_id, difficulty)
+	);
+	CREATE TABLE user_rhythm_class_missions (
+		user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		condition_type INTEGER NOT NULL,
+		progress       INTEGER NOT NULL DEFAULT 0,
+		received_order INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, condition_type)
+	);`,
+	`CREATE TABLE user_items (
+		id              TEXT    PRIMARY KEY,
+		user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		item_id         INTEGER NOT NULL,
+		item_num        INTEGER NOT NULL,
+		limit_date_time INTEGER,
+		created_at      INTEGER NOT NULL
+	);
+	CREATE INDEX user_items_user ON user_items (user_id, item_id);`,
+	`CREATE TABLE user_missions (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		mission_id   INTEGER NOT NULL,
+		achieved_num INTEGER NOT NULL DEFAULT 0,
+		received     INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, mission_id)
+	);`,
+	`CREATE TABLE user_rhythm_live (
+		user_id                INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		music_id               INTEGER NOT NULL,
+		difficulty             INTEGER NOT NULL,
+		deck_no                INTEGER NOT NULL,
+		stamina_magnification  INTEGER NOT NULL,
+		friend_card_player_id  TEXT    NOT NULL,
+		friend_card_id         TEXT    NOT NULL,
+		started_at             INTEGER NOT NULL
+	);`,
+}
+
+// SQLiteStore implements Store on a SQLite file. Times are stored as Unix
+// milliseconds.
+type SQLiteStore struct{ db *sql.DB }
+
+var _ Store = (*SQLiteStore)(nil)
+
+// OpenSQLite opens (creating if needed) the database at path and brings its
+// schema up to date. The "sqlite" driver (modernc.org/sqlite) must be
+// registered by the caller.
+func OpenSQLite(path string) (*SQLiteStore, error) {
+	dsn := path + "?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	// One connection serialises writers, which avoids SQLITE_BUSY entirely;
+	// plenty for a personal server.
+	db.SetMaxOpenConns(1)
+	if err := migrate(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("userdata: migrate %s: %w", path, err)
+	}
+	return &SQLiteStore{db: db}, nil
+}
+
+func migrate(db *sql.DB) error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER NOT NULL)`); err != nil {
+		return err
+	}
+	var applied int
+	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
+		return err
+	}
+	if applied > len(migrations) {
+		return fmt.Errorf("database schema version %d is newer than this server (%d)", applied, len(migrations))
+	}
+	for v := applied + 1; v <= len(migrations); v++ {
+		tx, err := db.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(migrations[v-1]); err != nil {
+			tx.Rollback()
+			return fmt.Errorf("migration %d: %w", v, err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, v); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *SQLiteStore) Close() error { return s.db.Close() }
+
+func ms(t time.Time) int64     { return t.UnixMilli() }
+func fromMS(v int64) time.Time { return time.UnixMilli(v).UTC() }
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+const userColumns = `id, player_id, device_specific_id, name, comment, fan_level,
+	jewel_free, jewel_paid_apple, jewel_paid_google, terms_approved, created_at, last_login_at`
+
+// userColumnsQualified is userColumns for a query that aliases users as u.
+const userColumnsQualified = `u.id, u.player_id, u.device_specific_id, u.name, u.comment, u.fan_level,
+	u.jewel_free, u.jewel_paid_apple, u.jewel_paid_google, u.terms_approved, u.created_at, u.last_login_at`
+
+func (s *SQLiteStore) UserByDeviceID(deviceID string) (*User, error) {
+	return s.userWhere(`device_specific_id = ?`, deviceID)
+}
+
+func (s *SQLiteStore) UserByPlayerID(playerID string) (*User, error) {
+	return s.userWhere(`player_id = ?`, playerID)
+}
+
+func (s *SQLiteStore) userWhere(cond string, arg any) (*User, error) {
+	u, err := scanUser(s.db.QueryRow(`SELECT `+userColumns+` FROM users WHERE `+cond, arg))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return u, err
+}
+
+// scanUser reads one row of userColumns.
+func scanUser(row interface{ Scan(...any) error }) (*User, error) {
+	var u User
+	var terms int
+	var created, lastLogin int64
+	if err := row.Scan(&u.ID, &u.PlayerID, &u.DeviceSpecificID, &u.Name, &u.Comment, &u.FanLevel,
+		&u.JewelFree, &u.JewelPaidApple, &u.JewelPaidGoogle, &terms, &created, &lastLogin); err != nil {
+		return nil, err
+	}
+	u.TermsApproved = terms != 0
+	u.CreatedAt = fromMS(created)
+	u.LastLoginAt = fromMS(lastLogin)
+	return &u, nil
+}
+
+func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
+	u := nu.User
+	now := time.Now().UTC()
+	u.CreatedAt, u.LastLoginAt = now, now
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.Exec(`INSERT INTO users (player_id, device_specific_id, name, comment, fan_level,
+		jewel_free, jewel_paid_apple, jewel_paid_google, terms_approved, created_at, last_login_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.PlayerID, u.DeviceSpecificID, u.Name, u.Comment, u.FanLevel,
+		u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, boolInt(u.TermsApproved), ms(now), ms(now))
+	if err != nil {
+		return nil, err
+	}
+	if u.ID, err = res.LastInsertId(); err != nil {
+		return nil, err
+	}
+
+	cardStmt, err := tx.Prepare(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at) VALUES (?, ?, ?, ?, ?)`)
+	if err != nil {
+		return nil, err
+	}
+	defer cardStmt.Close()
+	for _, c := range nu.Cards {
+		if _, err := cardStmt.Exec(u.ID, c.CardDatasID, c.StyleLevel, c.LimitBreakTimes, ms(now)); err != nil {
+			return nil, fmt.Errorf("card %d: %w", c.CardDatasID, err)
+		}
+	}
+
+	for _, d := range nu.Decks {
+		if _, err := tx.Exec(`INSERT INTO user_decks (user_id, deck_no, deck_id, name) VALUES (?, ?, ?, ?)`,
+			u.ID, d.DeckNo, d.DeckID, d.Name); err != nil {
+			return nil, fmt.Errorf("deck %d: %w", d.DeckNo, err)
+		}
+		for _, c := range d.Cards {
+			if _, err := tx.Exec(`INSERT INTO user_deck_cards (user_id, deck_no, slot_no, deck_card_id, card_datas_id) VALUES (?, ?, ?, ?, ?)`,
+				u.ID, d.DeckNo, c.SlotNo, c.DeckCardID, c.CardDatasID); err != nil {
+				return nil, fmt.Errorf("deck %d slot %d: %w", d.DeckNo, c.SlotNo, err)
+			}
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+func (s *SQLiteStore) UpdateUser(u *User) error {
+	res, err := s.db.Exec(`UPDATE users SET name = ?, comment = ?, fan_level = ?,
+		jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ?, terms_approved = ?, last_login_at = ?
+		WHERE id = ?`,
+		u.Name, u.Comment, u.FanLevel, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle,
+		boolInt(u.TermsApproved), ms(u.LastLoginAt), u.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) CompleteTutorial(userID int64, tutorialID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_tutorials (user_id, tutorial_id, completed_at) VALUES (?, ?, ?)
+		ON CONFLICT (user_id, tutorial_id) DO NOTHING`, userID, tutorialID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) CompletedTutorials(userID int64) ([]int, error) {
+	rows, err := s.db.Query(`SELECT tutorial_id FROM user_tutorials WHERE user_id = ? ORDER BY tutorial_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
+	rows, err := s.db.Query(`SELECT card_datas_id, style_level, limit_break_times, created_at
+		FROM user_cards WHERE user_id = ? ORDER BY created_at, card_datas_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Card{}
+	for rows.Next() {
+		var c Card
+		var created int64
+		if err := rows.Scan(&c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created); err != nil {
+			return nil, err
+		}
+		c.CreatedAt = fromMS(created)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Decks(userID int64) ([]Deck, error) {
+	rows, err := s.db.Query(`SELECT d.deck_no, d.deck_id, d.name, c.slot_no, c.deck_card_id, c.card_datas_id
+		FROM user_decks d LEFT JOIN user_deck_cards c ON c.user_id = d.user_id AND c.deck_no = d.deck_no
+		WHERE d.user_id = ? ORDER BY d.deck_no, c.slot_no`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Deck{}
+	for rows.Next() {
+		var d Deck
+		var slot, cardID sql.NullInt64
+		var deckCardID sql.NullString
+		if err := rows.Scan(&d.DeckNo, &d.DeckID, &d.Name, &slot, &deckCardID, &cardID); err != nil {
+			return nil, err
+		}
+		if n := len(out); n == 0 || out[n-1].DeckNo != d.DeckNo {
+			d.Cards = []DeckCard{}
+			out = append(out, d)
+		}
+		if slot.Valid {
+			last := &out[len(out)-1]
+			last.Cards = append(last.Cards, DeckCard{SlotNo: int(slot.Int64), DeckCardID: deckCardID.String, CardDatasID: int(cardID.Int64)})
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ChangeDeviceID(userID int64, newDeviceID string) error {
+	res, err := s.db.Exec(`UPDATE users SET device_specific_id = ? WHERE id = ?`, newDeviceID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) SaveCredential(userID int64, c *Credential) error {
+	_, err := s.db.Exec(`INSERT INTO user_credentials (user_id, provider, salt, hash, iterations, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, provider) DO UPDATE SET
+			salt = excluded.salt, hash = excluded.hash, iterations = excluded.iterations, updated_at = excluded.updated_at`,
+		userID, c.Provider, c.Salt, c.Hash, c.Iterations, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) Credential(userID int64, provider int) (*Credential, error) {
+	c := Credential{Provider: provider}
+	err := s.db.QueryRow(`SELECT salt, hash, iterations FROM user_credentials WHERE user_id = ? AND provider = ?`,
+		userID, provider).Scan(&c.Salt, &c.Hash, &c.Iterations)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (s *SQLiteStore) MyDesigns(userID int64, designType int) ([]MyDesign, error) {
+	rows, err := s.db.Query(`SELECT id, design_type, parts_info, name, created_at, updated_at
+		FROM user_my_designs WHERE user_id = ? AND design_type = ? ORDER BY created_at, id`, userID, designType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []MyDesign{}
+	for rows.Next() {
+		var d MyDesign
+		var created, updated int64
+		if err := rows.Scan(&d.ID, &d.Type, &d.PartsInfo, &d.Name, &created, &updated); err != nil {
+			return nil, err
+		}
+		d.CreatedAt, d.UpdatedAt = fromMS(created), fromMS(updated)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) CreateMyDesign(userID int64, d *MyDesign) error {
+	now := ms(time.Now())
+	_, err := s.db.Exec(`INSERT INTO user_my_designs (id, user_id, design_type, parts_info, name, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, d.ID, userID, d.Type, d.PartsInfo, d.Name, now, now)
+	return err
+}
+
+func (s *SQLiteStore) UpdateMyDesign(userID int64, d *MyDesign) error {
+	res, err := s.db.Exec(`UPDATE user_my_designs SET parts_info = ?, name = ?, updated_at = ?
+		WHERE id = ? AND user_id = ? AND design_type = ?`,
+		d.PartsInfo, d.Name, ms(time.Now()), d.ID, userID, d.Type)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) AddFanPoint(userID int64, p *FanPoint) error {
+	at := p.CreatedAt
+	if at.IsZero() {
+		at = time.Now()
+	}
+	_, err := s.db.Exec(`INSERT INTO user_fan_points (user_id, character_id, season_id, earn_type, point, message, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, p.CharacterID, p.SeasonID, p.EarnType, p.Point, p.Message, ms(at))
+	return err
+}
+
+func (s *SQLiteStore) FanExperience(userID int64, seasonID int) (map[int]FanExp, error) {
+	rows, err := s.db.Query(`SELECT character_id, SUM(point),
+		SUM(CASE WHEN season_id = ? THEN point ELSE 0 END)
+		FROM user_fan_points WHERE user_id = ? GROUP BY character_id`, seasonID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]FanExp{}
+	for rows.Next() {
+		var id int
+		var e FanExp
+		if err := rows.Scan(&id, &e.Member, &e.Season); err != nil {
+			return nil, err
+		}
+		out[id] = e
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) FanPoints(userID int64, characterID int) ([]FanPoint, error) {
+	rows, err := s.db.Query(`SELECT character_id, season_id, earn_type, point, message, created_at
+		FROM user_fan_points WHERE user_id = ? AND character_id = ? ORDER BY created_at, id`, userID, characterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []FanPoint{}
+	for rows.Next() {
+		var p FanPoint
+		var at int64
+		if err := rows.Scan(&p.CharacterID, &p.SeasonID, &p.EarnType, &p.Point, &p.Message, &at); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = fromMS(at)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MemberFanRanking(characterID, limit int) ([]RankedUser, error) {
+	rows, err := s.db.Query(`SELECT `+userColumnsQualified+`, COALESCE(SUM(f.point), 0) AS exp
+		FROM users u LEFT JOIN user_fan_points f ON f.user_id = u.id AND f.character_id = ?
+		GROUP BY u.id ORDER BY exp DESC, u.created_at, u.id LIMIT ?`, characterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RankedUser{}
+	for rows.Next() {
+		var r RankedUser
+		var terms int
+		var created, lastLogin int64
+		if err := rows.Scan(&r.ID, &r.PlayerID, &r.DeviceSpecificID, &r.Name, &r.Comment, &r.FanLevel,
+			&r.JewelFree, &r.JewelPaidApple, &r.JewelPaidGoogle, &terms, &created, &lastLogin, &r.MemberExp); err != nil {
+			return nil, err
+		}
+		r.TermsApproved = terms != 0
+		r.CreatedAt, r.LastLoginAt = fromMS(created), fromMS(lastLogin)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddMusicPlay(userID int64, musicsID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_music_plays (user_id, musics_id, play_count, latest_play_at)
+		VALUES (?, ?, 1, ?)
+		ON CONFLICT (user_id, musics_id) DO UPDATE SET
+			play_count = play_count + 1, latest_play_at = excluded.latest_play_at`,
+		userID, musicsID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) MusicPlays(userID int64) (map[int]MusicPlay, error) {
+	rows, err := s.db.Query(`SELECT musics_id, play_count, latest_play_at
+		FROM user_music_plays WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]MusicPlay)
+	for rows.Next() {
+		var p MusicPlay
+		var at int64
+		if err := rows.Scan(&p.MusicsID, &p.PlayCount, &at); err != nil {
+			return nil, err
+		}
+		p.LatestPlayAt = fromMS(at)
+		out[p.MusicsID] = p
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddSticker(userID int64, stickerID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_stickers (user_id, sticker_id, created_at)
+		VALUES (?, ?, ?) ON CONFLICT (user_id, sticker_id) DO NOTHING`,
+		userID, stickerID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) Stickers(userID int64) (map[int]Sticker, error) {
+	rows, err := s.db.Query(`SELECT sticker_id, created_at FROM user_stickers WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]Sticker)
+	for rows.Next() {
+		var st Sticker
+		var at int64
+		if err := rows.Scan(&st.StickerID, &at); err != nil {
+			return nil, err
+		}
+		st.CreatedAt = fromMS(at)
+		out[st.StickerID] = st
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) RhythmGameState(userID int64) (*RhythmGameState, error) {
+	st := &RhythmGameState{}
+	err := s.db.QueryRow(`SELECT star_total_count, received_total_mission_order, auto_play_used, auto_play_day
+		FROM user_rhythm_game WHERE user_id = ?`, userID).
+		Scan(&st.StarTotalCount, &st.ReceivedTotalMissionOrder, &st.AutoPlayUsed, &st.AutoPlayDay)
+	if errors.Is(err, sql.ErrNoRows) {
+		return st, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
+func (s *SQLiteStore) RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, error) {
+	out := make(map[int]*RhythmGameMusic)
+	rows, err := s.db.Query(`SELECT music_id, mastery_level, mastery_exp, high_score, high_score_status, learned_at
+		FROM user_rhythm_musics WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		m := &RhythmGameMusic{}
+		var at int64
+		if err := rows.Scan(&m.MusicID, &m.MasteryLevel, &m.MasteryExp, &m.HighScore, &m.HighScoreStatus, &at); err != nil {
+			return nil, err
+		}
+		m.LearnedAt = fromMS(at)
+		out[m.MusicID] = m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	scores, err := s.db.Query(`SELECT music_id, difficulty, technical_score, best_combo, combo_status, clear_lamp
+		FROM user_rhythm_music_scores WHERE user_id = ? ORDER BY music_id, difficulty`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer scores.Close()
+	for scores.Next() {
+		var musicID int
+		var sc MusicScore
+		if err := scores.Scan(&musicID, &sc.Difficulty, &sc.TechnicalScore, &sc.BestCombo, &sc.ComboStatus, &sc.ClearLamp); err != nil {
+			return nil, err
+		}
+		if m := out[musicID]; m != nil {
+			m.Scores = append(m.Scores, sc)
+		}
+	}
+	return out, scores.Err()
+}
+
+func (s *SQLiteStore) LearnMusic(userID int64, musicID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, learned_at)
+		VALUES (?, ?, ?) ON CONFLICT (user_id, music_id) DO NOTHING`, userID, musicID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) ClassMissions(userID int64) (map[int]ClassMission, error) {
+	rows, err := s.db.Query(`SELECT condition_type, progress, received_order
+		FROM user_rhythm_class_missions WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]ClassMission)
+	for rows.Next() {
+		var m ClassMission
+		if err := rows.Scan(&m.ConditionType, &m.Progress, &m.ReceivedOrder); err != nil {
+			return nil, err
+		}
+		out[m.ConditionType] = m
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Items(userID int64) ([]Item, error) {
+	rows, err := s.db.Query(`SELECT id, item_id, item_num, limit_date_time
+		FROM user_items WHERE user_id = ? AND item_num > 0 ORDER BY item_id, created_at, id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Item
+	for rows.Next() {
+		var it Item
+		var limit sql.NullInt64
+		if err := rows.Scan(&it.ID, &it.ItemID, &it.Num, &limit); err != nil {
+			return nil, err
+		}
+		if limit.Valid {
+			t := fromMS(limit.Int64)
+			it.LimitDateTime = &t
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddItem(userID int64, it *Item) error {
+	return addItem(s.db, userID, it)
+}
+
+// execer is *sql.DB or *sql.Tx.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func addItem(db execer, userID int64, it *Item) error {
+	var limit any
+	if it.LimitDateTime != nil {
+		limit = ms(*it.LimitDateTime)
+	}
+	if it.LimitDateTime == nil {
+		// Items without a deadline stack in one row.
+		res, err := db.Exec(`UPDATE user_items SET item_num = item_num + ?
+			WHERE user_id = ? AND item_id = ? AND limit_date_time IS NULL`, it.Num, userID, it.ItemID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			return nil
+		}
+	}
+	_, err := db.Exec(`INSERT INTO user_items (id, user_id, item_id, item_num, limit_date_time, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, it.ID, userID, it.ItemID, it.Num, limit, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
+	rows, err := s.db.Query(`SELECT mission_id, achieved_num, received FROM user_missions WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]Mission)
+	for rows.Next() {
+		var m Mission
+		if err := rows.Scan(&m.MissionID, &m.AchievedNum, &m.Received); err != nil {
+			return nil, err
+		}
+		out[m.MissionID] = m
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) StartLive(userID int64, l *Live) error {
+	_, err := s.db.Exec(`INSERT INTO user_rhythm_live (user_id, music_id, difficulty, deck_no,
+			stamina_magnification, friend_card_player_id, friend_card_id, started_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET music_id = excluded.music_id, difficulty = excluded.difficulty,
+			deck_no = excluded.deck_no, stamina_magnification = excluded.stamina_magnification,
+			friend_card_player_id = excluded.friend_card_player_id, friend_card_id = excluded.friend_card_id,
+			started_at = excluded.started_at`,
+		userID, l.MusicID, l.Difficulty, l.DeckNo, l.StaminaMagnification, l.FriendCardPlayerID, l.FriendCardID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) CurrentLive(userID int64) (*Live, error) {
+	l := &Live{}
+	var at int64
+	err := s.db.QueryRow(`SELECT music_id, difficulty, deck_no, stamina_magnification,
+			friend_card_player_id, friend_card_id, started_at
+		FROM user_rhythm_live WHERE user_id = ?`, userID).
+		Scan(&l.MusicID, &l.Difficulty, &l.DeckNo, &l.StaminaMagnification, &l.FriendCardPlayerID, &l.FriendCardID, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	l.StartedAt = fromMS(at)
+	return l, nil
+}
+
+func (s *SQLiteStore) EndLive(userID int64) error {
+	_, err := s.db.Exec(`DELETE FROM user_rhythm_live WHERE user_id = ?`, userID)
+	return err
+}
+
+func (s *SQLiteStore) SaveLiveResult(userID int64, r *LiveResult) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	m := r.Music
+	if _, err := tx.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, mastery_level, mastery_exp,
+			high_score, high_score_status, learned_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, music_id) DO UPDATE SET mastery_level = excluded.mastery_level,
+			mastery_exp = excluded.mastery_exp, high_score = excluded.high_score,
+			high_score_status = excluded.high_score_status`,
+		userID, m.MusicID, m.MasteryLevel, m.MasteryExp, m.HighScore, m.HighScoreStatus, ms(time.Now())); err != nil {
+		return err
+	}
+	sc := r.Score
+	if _, err := tx.Exec(`INSERT INTO user_rhythm_music_scores (user_id, music_id, difficulty,
+			technical_score, best_combo, combo_status, clear_lamp)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, music_id, difficulty) DO UPDATE SET technical_score = excluded.technical_score,
+			best_combo = excluded.best_combo, combo_status = excluded.combo_status, clear_lamp = excluded.clear_lamp`,
+		userID, m.MusicID, sc.Difficulty, sc.TechnicalScore, sc.BestCombo, sc.ComboStatus, sc.ClearLamp); err != nil {
+		return err
+	}
+	for _, c := range r.ClassMissions {
+		if _, err := tx.Exec(`INSERT INTO user_rhythm_class_missions (user_id, condition_type, progress, received_order)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, condition_type) DO UPDATE SET progress = excluded.progress`,
+			userID, c.ConditionType, c.Progress, c.ReceivedOrder); err != nil {
+			return err
+		}
+	}
+	st := r.State
+	if _, err := tx.Exec(`INSERT INTO user_rhythm_game (user_id, star_total_count, received_total_mission_order,
+			auto_play_used, auto_play_day)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET star_total_count = excluded.star_total_count,
+			auto_play_used = excluded.auto_play_used, auto_play_day = excluded.auto_play_day`,
+		userID, st.StarTotalCount, st.ReceivedTotalMissionOrder, st.AutoPlayUsed, st.AutoPlayDay); err != nil {
+		return err
+	}
+	for _, mi := range r.Missions {
+		if _, err := tx.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received)
+			VALUES (?, ?, ?, 0)
+			ON CONFLICT (user_id, mission_id) DO UPDATE SET achieved_num = excluded.achieved_num`,
+			userID, mi.MissionID, mi.AchievedNum); err != nil {
+			return err
+		}
+	}
+	for i := range r.Items {
+		if err := addItem(tx, userID, &r.Items[i]); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`DELETE FROM user_rhythm_live WHERE user_id = ?`, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

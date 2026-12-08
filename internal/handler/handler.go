@@ -1,0 +1,39 @@
+// Package handler wires the HTTP routes (the Java controller package).
+// Each API group registers its own routes in its own file (account.go,
+// archive.go, ...); New only assembles them.
+package handler
+
+import (
+	"net/http"
+
+	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/service"
+	"link-like-lovelive/internal/userdata"
+)
+
+// New builds the router with every endpoint of the Java application.
+// store is the read-only game data; users is the per-player storage.
+func New(store *gamedata.Store, users userdata.Store) http.Handler {
+	sessions := service.NewSessionService(store, users)
+	fan := service.NewFanLevelService(store, users)
+	profiles := service.NewProfileService(store, users, fan)
+	mux := http.NewServeMux()
+
+	registerAccount(mux, users)
+	registerActivityRecord(mux, store)
+	registerArchive(mux, store)
+	registerCard(mux, store, users, fan)
+	registerItem(mux, store, users)
+	registerMission(mux, store, users)
+	registerCollection(mux, store, users)
+	registerFollow(mux)
+	registerHome(mux, profiles)
+	registerProfile(mux, profiles)
+	registerRegister(mux, sessions, users)
+	registerRhythmGame(mux, store, users, fan)
+	registerTutorial(mux, users)
+	registerUser(mux, sessions, users)
+	registerWebview(mux)
+
+	return withUser(sessions, withJSONErrors(mux))
+}

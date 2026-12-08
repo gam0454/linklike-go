@@ -1,0 +1,298 @@
+package service
+
+import (
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
+	"link-like-lovelive/internal/userdata"
+	"link-like-lovelive/internal/util"
+)
+
+// missions.tsv mission_condition_type codes the rhythm game advances.
+const (
+	missionCondClearCount      = 901 // clear any song N times
+	missionCondClearDifficulty = 902 // clear a song on difficulty >= detail
+	missionCondScore           = 911 // score N or more in one play
+	missionCondFullCombo       = 921 // full combo N times
+	missionCondSkillUse        = 931 // use skills N times in one play
+	missionCondCenterSkillUse  = 933 // use the center skill N times
+	missionCondVoltageLevel    = 941 // reach voltage level N in one play
+)
+
+// SetFinish ends the live started with set_start and saves its result:
+//
+//   - clear: remain_mental > 0 (absent counts as cleared); full combo if no
+//     note is Miss or Bad, all perfect if every note is Perfect or better;
+//   - mastery: a clear earns the difficulty's gain_music_exp (musicscores.tsv)
+//     times the stamina magnification; the level follows musiclevels.tsv;
+//   - best results: high score, technical score, max combo and clear lamp
+//     only go up; their C/B/A/S grades follow musicscorerewards.tsv, and each
+//     grade reached for the first time pays its reward (as items);
+//   - class missions: total clears, total score, and the sum of high scores;
+//   - stars: the sum of every song's high score and combo grades;
+//   - step-up beginner missions advanced by the play;
+//   - an auto play uses one of today's tickets.
+//
+// Drop rewards and campaigns are not implemented (empty lists).
+func (s *RhythmGameService) SetFinish(u *userdata.User, req *dto.RhythmGameLiveSetFinishRequest) (dto.RhythmGameLiveSetFinishResponse, error) {
+	var resp dto.RhythmGameLiveSetFinishResponse
+	live, err := s.users.CurrentLive(u.ID)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return resp, fmt.Errorf("no live in progress: %w", ErrBadRequest)
+	}
+	if err != nil {
+		return resp, err
+	}
+	chart, ok := s.store.MusicScores.Get(live.MusicID)
+	if !ok {
+		return resp, fmt.Errorf("music %d has no chart: %w", live.MusicID, ErrBadRequest)
+	}
+	saved, err := s.users.RhythmGameMusics(u.ID)
+	if err != nil {
+		return resp, err
+	}
+	state, err := s.users.RhythmGameState(u.ID)
+	if err != nil {
+		return resp, err
+	}
+	classBefore, err := s.users.ClassMissions(u.ID)
+	if err != nil {
+		return resp, err
+	}
+	missionsBefore, err := s.users.Missions(u.ID)
+	if err != nil {
+		return resp, err
+	}
+
+	score := deref(req.Score)
+	technical := int(deref(req.TechnicalScore))
+	cleared := req.RemainMental == nil || *req.RemainMental > 0
+	status, bestStreak := judge(req.NotesResultList, cleared)
+
+	// The song's record before and after.
+	before := userdata.RhythmGameMusic{MusicID: live.MusicID, MasteryLevel: 1}
+	var scoreBefore userdata.MusicScore
+	if rec := saved[live.MusicID]; rec != nil {
+		before = *rec
+		for _, sc := range rec.Scores {
+			if sc.Difficulty == live.Difficulty {
+				scoreBefore = sc
+			}
+		}
+	}
+	scoreBefore.Difficulty = live.Difficulty
+	after := before
+	after.Scores = nil
+	if cleared {
+		after.MasteryExp += int64(chart.GainMusicExp(live.Difficulty) * live.StaminaMagnification)
+	}
+	after.MasteryLevel = s.store.MusicMasteryLevel(after.MasteryExp)
+	after.HighScore = max(before.HighScore, score)
+	if g := s.store.MusicScoreReward(chart.ScoreRewardSeriesID, 0); g != nil {
+		after.HighScoreStatus = max(before.HighScoreStatus, g.Grade(after.HighScore))
+	}
+
+	scoreAfter := scoreBefore
+	scoreAfter.TechnicalScore = max(scoreBefore.TechnicalScore, technical)
+	scoreAfter.BestCombo = max(scoreBefore.BestCombo, bestStreak)
+	scoreAfter.ClearLamp = max(scoreBefore.ClearLamp, int(status))
+	if g := s.store.MusicScoreReward(chart.ScoreRewardSeriesID, live.Difficulty); g != nil {
+		if notes := chart.MaxCombo(live.Difficulty); notes > 0 {
+			scoreAfter.ComboStatus = max(scoreBefore.ComboStatus, g.Grade(int64(scoreAfter.BestCombo*100/notes)))
+		}
+	}
+
+	// Rewards for every grade reached for the first time.
+	var rewards []dto.RhythmGameReward
+	var items []userdata.Item
+	grant := func(rewardType, from, to int) {
+		g := s.store.MusicScoreReward(chart.ScoreRewardSeriesID, rewardType)
+		for grade := from + 1; g != nil && grade <= to; grade++ {
+			d, ok := s.store.MusicScoreRewardDatas.Get(g.RewardID(grade))
+			if !ok {
+				continue
+			}
+			rewards = append(rewards, dto.RhythmGameReward{RewardType: enums.ItemType(d.RewardType), RewardItemID: d.RewardItemID, RewardNum: d.RewardNum})
+			if _, ok := s.store.Items.Get(d.RewardItemID); ok {
+				items = append(items, userdata.Item{ID: util.NewUUID(), ItemID: d.RewardItemID, Num: d.RewardNum})
+			} else {
+				log.Printf("score reward %d: item %d is not in items.tsv; not granted", d.ID, d.RewardItemID)
+			}
+		}
+	}
+	grant(0, before.HighScoreStatus, after.HighScoreStatus)
+	grant(live.Difficulty, scoreBefore.ComboStatus, scoreAfter.ComboStatus)
+
+	// Totals over every song, with this play's results.
+	saved[live.MusicID] = &after
+	var highScoreSum int64
+	stars := 0
+	for id, rec := range saved {
+		highScoreSum += rec.HighScore
+		stars += rec.HighScoreStatus
+		for _, sc := range rec.Scores {
+			if id == live.MusicID && sc.Difficulty == live.Difficulty {
+				continue
+			}
+			stars += sc.ComboStatus
+		}
+	}
+	stars += scoreAfter.ComboStatus
+
+	classDelta := map[enums.RhythmGameConditionType]func(int64) int64{
+		enums.RhythmGameConditionTypeTotalClear: func(p int64) int64 {
+			if cleared {
+				return p + 1
+			}
+			return p
+		},
+		enums.RhythmGameConditionTypeTotalScore:     func(p int64) int64 { return p + score },
+		enums.RhythmGameConditionTypeTotalHighScore: func(int64) int64 { return highScoreSum },
+	}
+	var classAfter []userdata.ClassMission
+	var classInfo []dto.ClassMissionProgressInfo
+	for _, t := range enums.AllRhythmGameConditionTypes {
+		c := classBefore[int(t)]
+		c.ConditionType = int(t)
+		p := classDelta[t](c.Progress)
+		classInfo = append(classInfo, dto.ClassMissionProgressInfo{ConditionType: t, ProgressBefore: c.Progress, ProgressAfter: p})
+		c.Progress = p
+		classAfter = append(classAfter, c)
+	}
+
+	now := time.Now()
+	newState := *state
+	newState.StarTotalCount = stars
+	if req.EnableAuto {
+		today, _ := gameDay(now)
+		if newState.AutoPlayDay != today {
+			newState.AutoPlayDay, newState.AutoPlayUsed = today, 0
+		}
+		if newState.AutoPlayUsed >= autoPlayTicketMax {
+			return resp, fmt.Errorf("no auto play tickets left: %w", ErrBadRequest)
+		}
+		newState.AutoPlayUsed++
+	}
+
+	result := &userdata.LiveResult{
+		Music:         after,
+		Score:         scoreAfter,
+		ClassMissions: classAfter,
+		State:         newState,
+		Missions:      s.stepUpProgress(missionsBefore, live, req, cleared, status, score),
+		Items:         items,
+	}
+	if err := s.users.SaveLiveResult(u.ID, result); err != nil {
+		return resp, err
+	}
+
+	if rewards == nil {
+		rewards = []dto.RhythmGameReward{}
+	}
+	return dto.RhythmGameLiveSetFinishResponse{
+		MusicMasteryLevelResult: dto.MusicMasteryLevelResultInfo{
+			MusicID:               live.MusicID,
+			MusicMasteryExpBefore: before.MasteryExp,
+			MusicMasteryExpAfter:  after.MasteryExp,
+			OwnStatus:             enums.MusicOwnStatusOwned,
+		},
+		DropRewardList: []dto.RhythmGameReward{},
+		MusicScoreMissionResult: dto.MusicScoreMissionInfo{
+			HighScoreBefore:                  before.HighScore,
+			HighScoreAfter:                   after.HighScore,
+			HighScoreAchievementStatusBefore: enums.RhythmGameAchievementStatus(before.HighScoreStatus),
+			HighScoreAchievementStatusAfter:  enums.RhythmGameAchievementStatus(after.HighScoreStatus),
+			MaxComboBefore:                   scoreBefore.BestCombo,
+			MaxComboAfter:                    scoreAfter.BestCombo,
+			ComboAchievementStatusBefore:     enums.RhythmGameAchievementStatus(scoreBefore.ComboStatus),
+			ComboAchievementStatusAfter:      enums.RhythmGameAchievementStatus(scoreAfter.ComboStatus),
+			TechnicalScoreBefore:             scoreBefore.TechnicalScore,
+			TechnicalScoreAfter:              scoreAfter.TechnicalScore,
+			RewardList:                       rewards,
+		},
+		ClearStatus:              status,
+		ClassMissionProgressList: classInfo,
+		AutoPlayTicketInfo:       autoPlayTicket(&newState, now),
+		RhythmGameStarTotalCount: stars,
+		AppliedCampaignTypes:     []enums.CampaignType{},
+	}, nil
+}
+
+// judge returns the clear status of a play and its longest combo. A combo
+// continues through Good or better and breaks on Bad or Miss.
+func judge(notes []dto.NotesResultInfo, cleared bool) (enums.RhythmGameLiveClearStatus, int) {
+	streak, best := 0, 0
+	fullCombo, allPerfect := len(notes) > 0, len(notes) > 0
+	for _, n := range notes {
+		if n.JudgementResult >= enums.NotesJudgementTypeGood {
+			streak++
+			best = max(best, streak)
+		} else {
+			streak = 0
+			fullCombo = false
+		}
+		if n.JudgementResult < enums.NotesJudgementTypePerfect {
+			allPerfect = false
+		}
+	}
+	switch {
+	case !cleared:
+		return enums.RhythmGameLiveClearStatusNotClear, best
+	case allPerfect:
+		return enums.RhythmGameLiveClearStatusAllPerfect, best
+	case fullCombo:
+		return enums.RhythmGameLiveClearStatusFullCombo, best
+	}
+	return enums.RhythmGameLiveClearStatusClear, best
+}
+
+// stepUpProgress advances the step-up beginner missions this play counts
+// for and returns the changed ones.
+func (s *RhythmGameService) stepUpProgress(before map[int]userdata.Mission, live *userdata.Live, req *dto.RhythmGameLiveSetFinishRequest,
+	cleared bool, status enums.RhythmGameLiveClearStatus, score int64) []userdata.Mission {
+	var out []userdata.Mission
+	for _, m := range s.store.MissionsOfType(int(enums.MissionTypeStepUpBeginnerMissionRhythmGame)) {
+		cur := before[m.ID]
+		cur.MissionID = m.ID
+		n := cur.AchievedNum
+		switch m.MissionConditionType {
+		case missionCondClearCount:
+			if cleared {
+				n++
+			}
+		case missionCondClearDifficulty:
+			if cleared && live.Difficulty >= m.MissionConditionDetail {
+				n++
+			}
+		case missionCondScore:
+			n = max(n, score)
+		case missionCondFullCombo:
+			if status >= enums.RhythmGameLiveClearStatusFullCombo {
+				n++
+			}
+		case missionCondSkillUse:
+			n = max(n, int64(req.PlayData.SkillUseCount))
+		case missionCondCenterSkillUse:
+			n += int64(req.PlayData.CenterSkillUseCount)
+		case missionCondVoltageLevel:
+			n = max(n, int64(req.PlayData.MaxVoltageLevel))
+		}
+		if n != cur.AchievedNum {
+			cur.AchievedNum = n
+			out = append(out, cur)
+		}
+	}
+	return out
+}
+
+func deref[T any](p *T) T {
+	var zero T
+	if p == nil {
+		return zero
+	}
+	return *p
+}

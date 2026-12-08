@@ -1,0 +1,198 @@
+package service
+
+import (
+	"fmt"
+	"log"
+	"strconv"
+	"time"
+
+	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
+	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/userdata"
+)
+
+type CardService struct {
+	store *gamedata.Store
+	users userdata.Store
+	fan   *FanLevelService
+}
+
+func NewCardService(store *gamedata.Store, users userdata.Store, fan *FanLevelService) *CardService {
+	return &CardService{store: store, users: users, fan: fan}
+}
+
+func (s *CardService) GetList(u *userdata.User, req *dto.CardGetListRequest) (dto.CardGetListResponse, error) {
+	fans, _, err := s.fan.Levels(u)
+	if err != nil {
+		return dto.CardGetListResponse{}, err
+	}
+	list, err := ownedCardData(s.store, s.users, u, fans)
+	if err != nil {
+		return dto.CardGetListResponse{}, err
+	}
+	return dto.CardGetListResponse{UserCardDataList: list}, nil
+}
+
+// ownedCardData is the card data of every card u owns.
+func ownedCardData(store *gamedata.Store, users userdata.Store, u *userdata.User, fans map[int]CharacterFan) ([]dto.UserCardData, error) {
+	owned, err := users.Cards(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	list := make([]dto.UserCardData, 0, len(owned))
+	for _, c := range owned {
+		card := store.CardData(c.CardDatasID)
+		if card == nil {
+			log.Printf("user %d owns card %d which is not in masterdata; skipped", u.ID, c.CardDatasID)
+			continue
+		}
+		list = append(list, userCardData(store, card, c, fanOf(fans, card.CharactersID)))
+	}
+	return list, nil
+}
+
+// dCardDatasID is the id of an owned card instance. A player owns at most one
+// copy of each card, so the master card id doubles as the instance id.
+func dCardDatasID(cardDatasID int) string { return strconv.Itoa(cardDatasID) }
+
+const (
+	cardMaxLimitBreakTimes = 4
+	cardMaxSkillLevel      = 10 // special appeal and skill
+	cardMaxAbilityLevel    = 1
+)
+
+// userCardData combines the master card with the player's copy of it and the
+// player's fan levels with the card's character. Skill levels are not saved
+// yet: every skill is level 1.
+func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned userdata.Card, fan CharacterFan) dto.UserCardData {
+	maxStyle := 30
+	if r, ok := store.CardRarities.Get(card.Rarity); ok {
+		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
+	}
+
+	// carddatas.tsv: special_appeal_series_id (type 1), skill_series_id
+	// (type 2) and, from SR up, the ability series in the column the record
+	// calls AttributeID (type 3).
+	skills := []dto.SkillData{
+		{SkillType: enums.SkillTypeSpecialAppeal, CardSkillSeriesID: card.SpecialAppealSeriesID, SkillLevel: 1, MaxSkillLevel: cardMaxSkillLevel},
+		{SkillType: enums.SkillTypeSkill, CardSkillSeriesID: card.SkillSeriesID, SkillLevel: 1, MaxSkillLevel: cardMaxSkillLevel},
+	}
+	if card.AttributeID != 0 {
+		skills = append(skills, dto.SkillData{SkillType: enums.SkillTypeAbility, CardSkillSeriesID: card.AttributeID, SkillLevel: 1, MaxSkillLevel: cardMaxAbilityLevel})
+	}
+
+	return dto.UserCardData{
+		DCardDatasID:       dCardDatasID(card.ID),
+		CardDatasID:        card.ID,
+		CardName:           card.Name,
+		StyleLevel:         int64(owned.StyleLevel),
+		MaxStyleLevel:      int64(maxStyle),
+		LimitBreakTimes:    int64(owned.LimitBreakTimes),
+		MaxLimitBreakTimes: cardMaxLimitBreakTimes,
+		CardParameters: dto.CardParameters{
+			Smile:     int64(card.InitialSmile),
+			Pure:      int64(card.InitialPure),
+			Cool:      int64(card.InitialCool),
+			Mental:    int64(card.InitialMental),
+			BeatPoint: int64(card.BeatPoint),
+		},
+		SkillList:     skills,
+		CharacterID:   card.CharactersID,
+		GenerationsID: card.CharactersID / 10,
+		SeriesType:    0,
+		CardSortOrder: 0,
+		CharacterBonus: dto.CharacterBonus{
+			CharacterID:           card.CharactersID,
+			MusicMasteryBonus:     12,
+			LoveCorrectionValue:   60,
+			MusicMasteryBonusList: []dto.MusicMasteryBonus{},
+			SeasonFanLevel:        int64(fan.SeasonLevel),
+		},
+		IsEvolvePossible: true,
+		IsEvolveMax:      false,
+		MemberFanLevel:   int64(fan.MemberLevel),
+		IsLimitBreak:     owned.LimitBreakTimes < cardMaxLimitBreakTimes,
+		IsStyleLevelUp:   false,
+		RhythmGameSkillList: []dto.RhythmGameSkillData{
+			{RhythmGameSkillType: enums.RhythmGameSkillTypeCenterSkill, SkillLevel: 1},
+			{RhythmGameSkillType: enums.RhythmGameSkillTypeNormalSkill, SkillLevel: 1},
+		},
+	}
+}
+
+// stylePointItemID is スタイルPt. (items.tsv), spent on style level ups.
+const stylePointItemID = 3004000
+
+// CheckStyleLevelUp tells how far u can raise a card's style level: up to
+// the card's max style level (rarity and limit breaks) and as far as u's
+// Style Pt. pays for (cardlevels.tsv).
+func (s *CardService) CheckStyleLevelUp(u *userdata.User, req *dto.CheckStyleLevelUpRequest) (dto.CheckStyleLevelUpResponse, error) {
+	owned, card, err := s.ownedCard(u, req.DCardDatasID)
+	if err != nil {
+		return dto.CheckStyleLevelUpResponse{}, err
+	}
+	points, err := itemCount(s.users, u, stylePointItemID)
+	if err != nil {
+		return dto.CheckStyleLevelUpResponse{}, err
+	}
+
+	maxStyle := 30
+	if r, ok := s.store.CardRarities.Get(card.Rarity); ok {
+		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
+	}
+	cur := owned.StyleLevel
+	spent, _ := s.store.StyleLevelTotalExp(card.Rarity, cur)
+	selectable := cur
+	for lv := cur + 1; lv <= maxStyle; lv++ {
+		total, ok := s.store.StyleLevelTotalExp(card.Rarity, lv)
+		if !ok || total-spent > points {
+			break
+		}
+		selectable = lv
+	}
+	return dto.CheckStyleLevelUpResponse{
+		IsPossible:         selectable > cur,
+		CurrentStyleLevel:  int64(cur),
+		SelectableMaxLevel: int64(selectable),
+		StylePoint:         points,
+	}, nil
+}
+
+// ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does
+// not own it.
+func (s *CardService) ownedCard(u *userdata.User, dCardDatasID string) (userdata.Card, *gamedata.CardDatasRecord, error) {
+	id, err := strconv.Atoi(dCardDatasID)
+	if err != nil {
+		return userdata.Card{}, nil, fmt.Errorf("bad d_card_datas_id %q: %w", dCardDatasID, ErrBadRequest)
+	}
+	cards, err := s.users.Cards(u.ID)
+	if err != nil {
+		return userdata.Card{}, nil, err
+	}
+	for _, c := range cards {
+		if c.CardDatasID == id {
+			if card := s.store.CardData(id); card != nil {
+				return c, card, nil
+			}
+			break
+		}
+	}
+	return userdata.Card{}, nil, fmt.Errorf("user %d does not own card %d: %w", u.ID, id, ErrBadRequest)
+}
+
+// itemCount is how many of itemID u holds (unexpired stacks).
+func itemCount(users userdata.Store, u *userdata.User, itemID int) (int64, error) {
+	items, err := users.Items(u.ID)
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	var n int64
+	for _, it := range items {
+		if it.ItemID == itemID && (it.LimitDateTime == nil || it.LimitDateTime.After(now)) {
+			n += int64(it.Num)
+		}
+	}
+	return n, nil
+}

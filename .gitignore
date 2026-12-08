@@ -1,0 +1,15 @@
+# Build output
+bin/
+
+# Player data (SQLite, with WAL/SHM side files)
+userdata.db
+userdata.db-*
+*.db-shm
+*.db-wal
+
+# Game data extracted from the client: copy it in locally, never commit it
+masterdata/
+serverdata.db
+
+# Debug dump of the last response
+request.txt

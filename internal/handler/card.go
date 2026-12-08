@@ -1,0 +1,16 @@
+package handler
+
+import (
+	"net/http"
+
+	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/service"
+	"link-like-lovelive/internal/userdata"
+)
+
+// registerCard ports CardController.
+func registerCard(mux *http.ServeMux, store *gamedata.Store, users userdata.Store, fan *service.FanLevelService) {
+	s := service.NewCardService(store, users, fan)
+	mux.HandleFunc("POST /v1/user/card/get_list", postAs(userRequired, s.GetList))
+	mux.HandleFunc("POST /v1/user/card/check_style_level_up", postAs(userRequired, s.CheckStyleLevelUp))
+}

@@ -1,0 +1,338 @@
+package gamedata
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"time"
+)
+
+// Store replaces the Java *Factory classes and their static maps. It is loaded
+// once at startup and then only read, so it is safe for concurrent use.
+type Store struct {
+	AdvDatas              *OrderedMap[int, *AdvDatasRecord]
+	AdvSeries             *OrderedMap[int, *AdvSeriesRecord]
+	CardDatas             *OrderedMap[int, *CardDatasRecord]
+	CardSeries            *OrderedMap[int, *CardSeriesRecord]
+	StyleMovies           map[int][]*StyleMoviesRecord // by card series id
+	StyleVoices           map[int][]*StyleVoicesRecord // by card series id
+	Characters            *OrderedMap[int, *CharactersRecord]
+	Comics                *OrderedMap[int, *ComicsRecord]
+	Musics                *OrderedMap[int, *MusicsRecord]
+	Seasons               *OrderedMap[int, *SeasonsRecord]
+	CardRarities          *OrderedMap[int, *CardRaritiesRecord]
+	Items                 *OrderedMap[int, *ItemsRecord]
+	Missions              *OrderedMap[int, *MissionsRecord]
+	MusicScoreRewardDatas *OrderedMap[int, *MusicScoreRewardDatasRecord]
+	musicScoreRewards     map[[2]int]*MusicScoreRewardsRecord // by {series, type}
+	MusicLevels           []MusicLevelsRecord                 // by TotalExp
+	cardLevels            map[[2]int]*CardLevelsRecord        // by {level table, level}
+
+	// Fan level experience tables, each sorted by TotalExp ascending.
+	MemberFanLevels []MemberFanLevelsRecord
+	SeasonFanLevels map[int][]SeasonFanLevelsRecord // by season id; 0 = default
+	MusicScores     *OrderedMap[int, *MusicScoresRecord]
+	Stickers        *OrderedMap[int, *StickersRecord]
+	Archives        *ArchiveStore
+}
+
+// loadOrdered loads a masterdata table into an insertion-ordered map keyed by key(row).
+func loadOrdered[T any](dir, label string, key func(*T) int) (*OrderedMap[int, *T], error) {
+	rows, err := LoadMaster[T](dir, label)
+	if err != nil {
+		return nil, err
+	}
+	m := NewOrderedMap[int, *T]()
+	for i := range rows {
+		m.Put(key(&rows[i]), &rows[i])
+	}
+	return m, nil
+}
+
+// Load reads every masterdata table from masterDir and the archive tables
+// from the SQLite file at dbPath.
+func Load(masterDir, dbPath string) (*Store, error) {
+	s := &Store{
+		AdvDatas:    NewOrderedMap[int, *AdvDatasRecord](),
+		StyleMovies: map[int][]*StyleMoviesRecord{},
+		StyleVoices: map[int][]*StyleVoicesRecord{},
+	}
+	var err error
+
+	// --- adv ---
+	if s.AdvSeries, err = loadOrdered(masterDir, "advseries.tsv", func(r *AdvSeriesRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	for _, series := range s.AdvSeries.Values() {
+		series.Advs = NewOrderedMap[int, *AdvDatasRecord]()
+	}
+	advRows, err := LoadMaster[AdvDatasRecord](masterDir, "advdatas.tsv")
+	if err != nil {
+		return nil, err
+	}
+	for i := range advRows {
+		d := &advRows[i]
+		series, ok := s.AdvSeries.Get(d.AdvSeriesID)
+		if !ok {
+			return nil, fmt.Errorf("advdatas.tsv: adv %d references unknown adv series %d", d.ID, d.AdvSeriesID)
+		}
+		series.Advs.Put(d.ID, d)
+		s.AdvDatas.Put(d.ID, d)
+	}
+
+	// --- archive (SQLite) ---
+	if s.Archives, err = loadArchives(dbPath); err != nil {
+		return nil, err
+	}
+
+	// --- card ---
+	if s.CardDatas, err = loadOrdered(masterDir, "carddatas.tsv", func(r *CardDatasRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.CardSeries, err = loadOrdered(masterDir, "cardseries.tsv", func(r *CardSeriesRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	movies, err := LoadMaster[StyleMoviesRecord](masterDir, "stylemovies.tsv")
+	if err != nil {
+		return nil, err
+	}
+	for i := range movies {
+		m := &movies[i]
+		s.StyleMovies[m.CardSeriesID] = append(s.StyleMovies[m.CardSeriesID], m)
+	}
+	voices, err := LoadMaster[StyleVoicesRecord](masterDir, "stylevoices.tsv")
+	if err != nil {
+		return nil, err
+	}
+	for i := range voices {
+		v := &voices[i]
+		s.StyleVoices[v.CardSeriesID] = append(s.StyleVoices[v.CardSeriesID], v)
+	}
+
+	// --- character / comics / music / sticker ---
+	if s.Characters, err = loadOrdered(masterDir, "characters.tsv", func(r *CharactersRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.Comics, err = loadOrdered(masterDir, "comics.tsv", func(r *ComicsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.Musics, err = loadOrdered(masterDir, "musics.tsv", func(r *MusicsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.MusicScores, err = loadOrdered(masterDir, "musicscores.tsv", func(r *MusicScoresRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.Stickers, err = loadOrdered(masterDir, "stickers.tsv", func(r *StickersRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.MusicScoreRewardDatas, err = loadOrdered(masterDir, "musicscorerewarddatas.tsv", func(r *MusicScoreRewardDatasRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	rewards, err := LoadMaster[MusicScoreRewardsRecord](masterDir, "musicscorerewards.tsv")
+	if err != nil {
+		return nil, err
+	}
+	s.musicScoreRewards = make(map[[2]int]*MusicScoreRewardsRecord, len(rewards))
+	for i := range rewards {
+		s.musicScoreRewards[[2]int{rewards[i].ScoreRewardSeriesID, rewards[i].ScoreRewardType}] = &rewards[i]
+	}
+	if s.MusicLevels, err = LoadMaster[MusicLevelsRecord](masterDir, "musiclevels.tsv"); err != nil {
+		return nil, err
+	}
+	sort.Slice(s.MusicLevels, func(i, j int) bool { return s.MusicLevels[i].TotalExp < s.MusicLevels[j].TotalExp })
+	if s.Missions, err = loadOrdered(masterDir, "missions.tsv", func(r *MissionsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	levels, err := LoadMaster[CardLevelsRecord](masterDir, "cardlevels.tsv")
+	if err != nil {
+		return nil, err
+	}
+	s.cardLevels = make(map[[2]int]*CardLevelsRecord, len(levels))
+	for i := range levels {
+		s.cardLevels[[2]int{levels[i].Rarity, levels[i].Level}] = &levels[i]
+	}
+	if s.Items, err = loadOrdered(masterDir, "items.tsv", func(r *ItemsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.CardRarities, err = loadOrdered(masterDir, "cardrarities.tsv", func(r *CardRaritiesRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.Seasons, err = loadOrdered(masterDir, "seasons.tsv", func(r *SeasonsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+
+	// --- fan levels ---
+	if s.MemberFanLevels, err = LoadMaster[MemberFanLevelsRecord](masterDir, "memberfanlevels.tsv"); err != nil {
+		return nil, err
+	}
+	sort.Slice(s.MemberFanLevels, func(i, j int) bool { return s.MemberFanLevels[i].TotalExp < s.MemberFanLevels[j].TotalExp })
+	seasonRows, err := LoadMaster[SeasonFanLevelsRecord](masterDir, "seasonfanlevels.tsv")
+	if err != nil {
+		return nil, err
+	}
+	s.SeasonFanLevels = map[int][]SeasonFanLevelsRecord{}
+	for _, r := range seasonRows {
+		s.SeasonFanLevels[r.SeasonID] = append(s.SeasonFanLevels[r.SeasonID], r)
+	}
+	for _, rows := range s.SeasonFanLevels {
+		sort.Slice(rows, func(i, j int) bool { return rows[i].TotalExp < rows[j].TotalExp })
+	}
+	return s, nil
+}
+
+// CardData returns the card or nil.
+func (s *Store) CardData(id int) *CardDatasRecord {
+	v, _ := s.CardDatas.Get(id)
+	return v
+}
+
+// Character returns the character or nil.
+func (s *Store) Character(id int) *CharactersRecord {
+	v, _ := s.Characters.Get(id)
+	return v
+}
+
+// CurrentSeason returns the season whose [StartTime, EndTime] contains t (the
+// latest-starting one if several do), or nil.
+func (s *Store) CurrentSeason(t time.Time) *SeasonsRecord {
+	var cur *SeasonsRecord
+	for _, se := range s.Seasons.Values() {
+		if t.Before(se.StartTime) || t.After(se.EndTime) {
+			continue
+		}
+		if cur == nil || se.StartTime.After(cur.StartTime) {
+			cur = se
+		}
+	}
+	return cur
+}
+
+// MemberFanLevel is the member fan level reached with exp cumulative
+// experience (1 when below every threshold).
+func (s *Store) MemberFanLevel(exp int64) int {
+	level := 1
+	for _, r := range s.MemberFanLevels {
+		if int64(r.TotalExp) > exp {
+			break
+		}
+		level = r.Level
+	}
+	return level
+}
+
+// SeasonFanLevel is the season fan level reached with exp experience in
+// seasonID, using the default table (season 0) if the season has none.
+func (s *Store) SeasonFanLevel(seasonID int, exp int64) int {
+	rows, ok := s.SeasonFanLevels[seasonID]
+	if !ok {
+		rows = s.SeasonFanLevels[0]
+	}
+	level := 1
+	for _, r := range rows {
+		if int64(r.TotalExp) > exp {
+			break
+		}
+		level = r.Level
+	}
+	return level
+}
+
+// BaseCards returns, for every card series (cardseries.tsv order), the card
+// a player gets when obtaining it: its first evolution stage that exists in
+// carddatas.tsv. LR/DR series have no stage 0 and start at stage 1; series
+// with no card at all (placeholders) are skipped. A player owns one card per
+// series; evolving it replaces the card id with the next stage.
+func (s *Store) BaseCards() []*CardDatasRecord {
+	var out []*CardDatasRecord
+	for _, se := range s.CardSeries.Values() {
+		for _, id := range []int{se.Evolution0ID, se.Evolution1ID, se.Evolution2ID, se.Evolution3ID, se.Evolution4ID} {
+			if c := s.CardData(id); id != 0 && c != nil {
+				out = append(out, c)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// cardLevelTable maps a card rarity to its cardlevels.tsv table: the m*
+// rarities level like their base rarity, BR like UR, LR like DR.
+func cardLevelTable(rarity int) int {
+	switch rarity {
+	case 3, 93:
+		return 3
+	case 4, 94:
+		return 4
+	case 5, 9, 95, 99:
+		return 5
+	case 7, 8:
+		return 8
+	}
+	return rarity
+}
+
+// StyleLevelTotalExp is the Style Pt. a card of rarity needs to go from
+// style level 1 to level; false if the table has no such level.
+func (s *Store) StyleLevelTotalExp(rarity, level int) (int64, bool) {
+	if level <= 1 {
+		return 0, true
+	}
+	r, ok := s.cardLevels[[2]int{cardLevelTable(rarity), level}]
+	if !ok {
+		return 0, false
+	}
+	return r.TotalExp, true
+}
+
+// MissionsOfType returns the missions of missionType ordered by sort order,
+// then id.
+func (s *Store) MissionsOfType(missionType int) []*MissionsRecord {
+	var out []*MissionsRecord
+	for _, m := range s.Missions.Values() {
+		if m.MissionType == missionType {
+			out = append(out, m)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b *MissionsRecord) int {
+		if a.SortOrder != b.SortOrder {
+			return a.SortOrder - b.SortOrder
+		}
+		return a.ID - b.ID
+	})
+	return out
+}
+
+// MusicScoreReward returns the grade table of a score reward series for
+// rewardType (0 = high score, 1-4 = max combo on that difficulty), or nil.
+func (s *Store) MusicScoreReward(seriesID, rewardType int) *MusicScoreRewardsRecord {
+	return s.musicScoreRewards[[2]int{seriesID, rewardType}]
+}
+
+// MusicMasteryLevel is the music mastery level for exp (1 below every
+// threshold).
+func (s *Store) MusicMasteryLevel(exp int64) int {
+	level := 1
+	for _, r := range s.MusicLevels {
+		if exp >= r.TotalExp {
+			level = max(level, r.Level)
+		}
+	}
+	return level
+}
+
+// GainMusicExp is the mastery experience for clearing difficulty (1-4).
+func (r *MusicScoresRecord) GainMusicExp(difficulty int) int {
+	return pick(difficulty, r.NormalGainMusicExp, r.HardGainMusicExp, r.ExpertGainMusicExp, r.MasterGainMusicExp)
+}
+
+// MaxCombo is the note count of the chart for difficulty (1-4).
+func (r *MusicScoresRecord) MaxCombo(difficulty int) int {
+	return pick(difficulty, r.NormalMaxCombo, r.HardMaxCombo, r.ExpertMaxCombo, r.MasterMaxCombo)
+}
+
+func pick(difficulty int, v ...int) int {
+	if difficulty < 1 || difficulty > len(v) {
+		return 0
+	}
+	return v[difficulty-1]
+}

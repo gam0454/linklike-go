@@ -1,0 +1,307 @@
+// Package userdata persists per-player state (profile, currencies, tutorial
+// progress, owned cards, decks).
+//
+// Store is the storage interface the services use; OpenSQLite returns the
+// SQLite implementation, which is what the embedded (APK) build ships with.
+// Another backend (e.g. MySQL for a hosted server) only has to implement
+// Store.
+package userdata
+
+import (
+	"errors"
+	"time"
+)
+
+// ErrNotFound is returned when a user does not exist.
+var ErrNotFound = errors.New("userdata: not found")
+
+// User is one player account. A user is identified by the
+// x-device-specific-id header the client sends on every request.
+type User struct {
+	ID               int64
+	PlayerID         string
+	DeviceSpecificID string
+	Name             string
+	Comment          string
+	FanLevel         int
+	JewelFree        int64
+	JewelPaidApple   int64
+	JewelPaidGoogle  int64
+	TermsApproved    bool
+	CreatedAt        time.Time
+	LastLoginAt      time.Time
+}
+
+// Card is one owned card.
+type Card struct {
+	CardDatasID     int
+	StyleLevel      int
+	LimitBreakTimes int
+	CreatedAt       time.Time
+}
+
+// Deck is one rhythm game deck. Cards are ordered by SlotNo.
+type Deck struct {
+	DeckNo int
+	DeckID string
+	Name   string
+	Cards  []DeckCard
+}
+
+type DeckCard struct {
+	SlotNo      int
+	DeckCardID  string
+	CardDatasID int
+}
+
+// Credential is a hashed secret that lets a player take the account over to
+// another device (account/connect). Provider is the enums.Provider code; for
+// Authcode the secret is the transfer password the player chose. Hashing is
+// done by the service layer; the store keeps the bytes as they are.
+type Credential struct {
+	Provider   int
+	Salt       []byte
+	Hash       []byte
+	Iterations int
+}
+
+// MyDesign is a saved profile card/icon design ("マイデザイン"). Type is the
+// enums.MyDesignType code; PartsInfo is the client's opaque parts string,
+// stored and returned verbatim.
+type MyDesign struct {
+	ID        string
+	Type      int
+	PartsInfo string
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// FanPoint is one grant of fan points ("ファンレベルポイント") to a character:
+// it adds Point experience to the member fan level, and to the season fan
+// level of SeasonID. EarnType is the enums.FanLevelPointEarnType code.
+// Levels are not stored; they are computed from the summed experience with
+// the masterdata tables.
+type FanPoint struct {
+	CharacterID int
+	SeasonID    int
+	EarnType    int
+	Point       int64
+	Message     string
+	CreatedAt   time.Time // zero = now
+}
+
+// FanExp is a character's summed fan experience.
+type FanExp struct {
+	Member int64 // all seasons
+	Season int64 // the requested season only
+}
+
+// RankedUser is a user with their member fan experience for one character.
+type RankedUser struct {
+	User
+	MemberExp int64
+}
+
+// MusicPlay is how often a player has played a song in the collection's
+// music player (collection/set_music_play).
+type MusicPlay struct {
+	MusicsID     int
+	PlayCount    int64
+	LatestPlayAt time.Time
+}
+
+// Sticker is an owned sticker (stickers.tsv id) and when it was obtained.
+type Sticker struct {
+	StickerID int
+	CreatedAt time.Time
+}
+
+// RhythmGameState is the player's rhythm game totals. AutoPlayUsed counts
+// the auto play tickets used on AutoPlayDay (YYYY-MM-DD game day, which
+// starts at 04:00 JST);
+// on any other day none are used.
+type RhythmGameState struct {
+	StarTotalCount            int
+	ReceivedTotalMissionOrder int
+	AutoPlayUsed              int
+	AutoPlayDay               string
+}
+
+// RhythmGameMusic is the player's record of one rhythm game song. A row
+// exists once the song is learned with Music Pt. (rhythm_game/set_music) or
+// played; songs learned from the start have no row until played.
+type RhythmGameMusic struct {
+	MusicID         int
+	MasteryLevel    int
+	MasteryExp      int64
+	HighScore       int64
+	HighScoreStatus int // enums.RhythmGameAchievementStatus
+	LearnedAt       time.Time
+	Scores          []MusicScore // played difficulties, ascending
+}
+
+// MusicScore is the best result on one difficulty (enums.MusicScoreDifficulty).
+type MusicScore struct {
+	Difficulty     int
+	TechnicalScore int
+	BestCombo      int
+	ComboStatus    int // enums.RhythmGameAchievementStatus
+	ClearLamp      int // enums.MusicScoreClearLamp
+}
+
+// ClassMission is the progress of one rhythm game class mission
+// (enums.RhythmGameConditionType).
+type ClassMission struct {
+	ConditionType int
+	Progress      int64
+	ReceivedOrder int
+}
+
+// Item is a stack of one owned item (items.tsv id). Items without a
+// deadline are kept in one stack per item; each grant with a deadline
+// (LimitDateTime) is a stack of its own. ID is the user_item_id the client
+// sees.
+type Item struct {
+	ID            string
+	ItemID        int
+	Num           int
+	LimitDateTime *time.Time
+}
+
+// Mission is the player's progress on one mission (missions.tsv id).
+type Mission struct {
+	MissionID   int
+	AchievedNum int64
+	Received    bool // reward taken
+}
+
+// Live is the rhythm game live a player has started (rhythm_game_live/
+// set_start) and not yet finished or retired. Difficulty is the
+// enums.MusicScoreDifficulty code, DeckNo the deck used.
+type Live struct {
+	MusicID              int
+	Difficulty           int
+	DeckNo               int
+	StaminaMagnification int
+	FriendCardPlayerID   string
+	FriendCardID         string
+	StartedAt            time.Time
+}
+
+// LiveResult is everything a finished live changes, saved at once by
+// SaveLiveResult: the song's record (Music; its Scores are ignored), the
+// best result on the played difficulty (Score), class mission progress
+// (ReceivedOrder is kept as saved), the rhythm game totals (State;
+// ReceivedTotalMissionOrder is kept as saved), mission progress (Received
+// is kept as saved) and items earned.
+type LiveResult struct {
+	Music         RhythmGameMusic
+	Score         MusicScore
+	ClassMissions []ClassMission
+	State         RhythmGameState
+	Missions      []Mission
+	Items         []Item
+}
+
+// NewUser is everything a freshly created account starts with.
+type NewUser struct {
+	User  User // ID, CreatedAt and LastLoginAt are filled in by CreateUser
+	Cards []Card
+	Decks []Deck
+}
+
+// Store is the user data storage. Implementations must be safe for
+// concurrent use.
+type Store interface {
+	// UserByDeviceID returns ErrNotFound when no user has this device id.
+	UserByDeviceID(deviceID string) (*User, error)
+	// UserByPlayerID returns ErrNotFound when no user has this player id.
+	UserByPlayerID(playerID string) (*User, error)
+	// CreateUser inserts the user with its initial cards and decks in one
+	// transaction. It fails if the player id or device id is already taken.
+	CreateUser(nu *NewUser) (*User, error)
+	// UpdateUser saves the mutable profile/currency fields of u.
+	UpdateUser(u *User) error
+	// ChangeDeviceID moves the account to another device id; the old id no
+	// longer finds it.
+	ChangeDeviceID(userID int64, newDeviceID string) error
+
+	// SaveCredential sets (or replaces) the user's credential for c.Provider.
+	SaveCredential(userID int64, c *Credential) error
+	// Credential returns ErrNotFound when the user has none for provider.
+	Credential(userID int64, provider int) (*Credential, error)
+
+	// MyDesigns returns the user's designs of designType, oldest first.
+	MyDesigns(userID int64, designType int) ([]MyDesign, error)
+	// CreateMyDesign inserts d (d.ID must be set and unique).
+	CreateMyDesign(userID int64, d *MyDesign) error
+	// UpdateMyDesign overwrites the parts and name of the user's design d.ID
+	// of type d.Type; ErrNotFound if the user has no such design.
+	UpdateMyDesign(userID int64, d *MyDesign) error
+
+	// AddFanPoint records a fan point grant.
+	AddFanPoint(userID int64, p *FanPoint) error
+	// FanExperience sums the user's fan points per character: all-time and
+	// for seasonID. Characters without points are absent.
+	FanExperience(userID int64, seasonID int) (map[int]FanExp, error)
+	// FanPoints returns the user's grants for one character, oldest first.
+	FanPoints(userID int64, characterID int) ([]FanPoint, error)
+	// MemberFanRanking returns up to limit users ordered by their all-time
+	// fan experience for characterID (highest first, then oldest account).
+	MemberFanRanking(characterID, limit int) ([]RankedUser, error)
+
+	// AddMusicPlay counts one play of musicsID and sets its latest play time
+	// to now.
+	AddMusicPlay(userID int64, musicsID int) error
+	// MusicPlays returns the user's play records by music id; unplayed songs
+	// are absent.
+	MusicPlays(userID int64) (map[int]MusicPlay, error)
+
+	// AddSticker gives the user a sticker; owning it already is not an error
+	// and keeps the first obtained time.
+	AddSticker(userID int64, stickerID int) error
+	// Stickers returns the user's stickers by id.
+	Stickers(userID int64) (map[int]Sticker, error)
+
+	// RhythmGameState returns the user's rhythm game totals (zero values if
+	// none are saved yet).
+	RhythmGameState(userID int64) (*RhythmGameState, error)
+	// RhythmGameMusics returns the user's song records by music id.
+	RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, error)
+	// LearnMusic records a song as learned; learning it again is not an error.
+	LearnMusic(userID int64, musicID int) error
+	// ClassMissions returns the user's class mission progress by condition
+	// type; missions without progress are absent.
+	ClassMissions(userID int64) (map[int]ClassMission, error)
+
+	// Items returns the user's item stacks with a positive count, by item id.
+	Items(userID int64) ([]Item, error)
+	// AddItem grants it.Num of it.ItemID. Without a deadline it is added to
+	// the user's existing stack of that item if there is one (it.ID is then
+	// unused); otherwise a stack with id it.ID is created.
+	AddItem(userID int64, it *Item) error
+
+	// Missions returns the user's mission progress by mission id; missions
+	// without progress are absent.
+	Missions(userID int64) (map[int]Mission, error)
+
+	// StartLive records l as the user's live in progress, replacing any
+	// unfinished one.
+	StartLive(userID int64, l *Live) error
+	// CurrentLive returns the live in progress; ErrNotFound if there is none.
+	CurrentLive(userID int64) (*Live, error)
+	// EndLive forgets the live in progress.
+	EndLive(userID int64) error
+	// SaveLiveResult saves r and ends the live in progress, in one
+	// transaction.
+	SaveLiveResult(userID int64, r *LiveResult) error
+
+	CompleteTutorial(userID int64, tutorialID int) error
+	CompletedTutorials(userID int64) ([]int, error)
+
+	Cards(userID int64) ([]Card, error)
+	Decks(userID int64) ([]Deck, error)
+
+	Close() error
+}

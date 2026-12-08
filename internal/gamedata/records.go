@@ -1,0 +1,426 @@
+// Ported from the Java *Record classes (originally generated, now maintained by hand).
+//
+// IMPORTANT: the masterdata loader maps binary columns to struct fields purely
+// by declaration order (like Java's Class.getDeclaredFields()). Do NOT reorder
+// the fields below. Fields tagged `master:"-"` are skipped by the loader.
+
+package gamedata
+
+import (
+	"time"
+
+	"link-like-lovelive/internal/enums"
+)
+
+// AdvDatasRecord mirrors AdvDatasRecord.java.
+type AdvDatasRecord struct {
+	ID                      int
+	AdvSeriesID             int
+	Name                    string
+	Description             string
+	ScriptID                int
+	OpenSeasonFanLevel      int
+	RewardType              string
+	WatchRewardID           []int
+	WatchRewardNum          []int
+	RewardTextID            []int
+	OrderID                 int
+	SubTitleName            string
+	StartTime               time.Time
+	EndTime                 time.Time
+	IsPeriod                enums.IsPeriod
+	AdvScreenMode           enums.AdvScreenMode
+	AdvUnlockItemID         int
+	AdvUnlockItemNum        int
+	AdvUnlockConditionValue int
+	IsPersistentReward      enums.IsPersistentReward
+}
+
+// AdvSeriesRecord mirrors AdvSeriesRecord.java.
+type AdvSeriesRecord struct {
+	ID                 int
+	SeasonsID          int
+	Name               string
+	Description        string
+	StartTime          time.Time
+	EndTime            time.Time
+	FiscalYearDisplay  int
+	AdvAlbumID         int64
+	IsBadgeDisplayType enums.IsBadgeDisplayType
+	MonthText          string
+	YearText           string
+	StorySegment       enums.StorySegment
+	// Advs is filled by the loader (transient in Java, never read from the file).
+	Advs *OrderedMap[int, *AdvDatasRecord] `master:"-"`
+}
+
+// CardDatasRecord mirrors CardDatasRecord.java.
+type CardDatasRecord struct {
+	ID                        int
+	CardSeriesID              int
+	Name                      string
+	Description               string
+	CharactersID              int
+	Rarity                    int
+	EvolveTimes               int
+	CardLevelLimitAddition    int
+	Style                     int
+	Mood                      int
+	ExperienceType            int
+	InitialSmile              int
+	InitialPure               int
+	InitialCool               int
+	InitialMental             int
+	MaxSmile                  int
+	MaxPure                   int
+	MaxCool                   int
+	MaxMental                 int
+	BeatPoint                 int
+	SpecialAppealSeriesID     int
+	SkillSeriesID             int
+	AttributeID               int
+	SpineID                   int
+	OrderID                   int
+	CenterSkillSeriesID       int
+	CenterAttributeSeriesID   int
+	RhythmGameSkillSeriesID   int
+	CenterSkillLvUpItemID     int
+	RhythmGameSkillLvUpItemID int
+	IsParallelCard            int
+}
+
+// CardSeriesRecord mirrors CardSeriesRecord.java.
+type CardSeriesRecord struct {
+	ID                          int
+	Evolution0ID                int
+	Evolution1ID                int
+	Evolution2ID                int
+	ObtainFanLvPt               int
+	Evolution1FanLvPt           int
+	Evolution2FanLvPt           int
+	LimitBreak1FanLvPt          int
+	LimitBreak2FanLvPt          int
+	LimitBreak3FanLvPt          int
+	LimitBreak4FanLvPt          int
+	LimitedType                 enums.LimitedType
+	SideStyleSettingCharacterID string
+	Evolution3ID                int
+	Evolution4ID                int
+	Evolution3FanLvPt           int
+	Evolution4FanLvPt           int
+	Evolution3RequiredFanLv     int
+	Evolution4RequiredFanLv     int
+	StyleSettingType            enums.StyleSettingType
+}
+
+// StyleMoviesRecord mirrors StyleMoviesRecord.java.
+type StyleMoviesRecord struct {
+	ID                   int
+	CardSeriesID         int
+	MovieType            int
+	Name                 string
+	ReleaseConditionText string
+	OverrideBgm          int
+}
+
+// StyleVoicesRecord mirrors StyleVoicesRecord.java.
+type StyleVoicesRecord struct {
+	ID                   int
+	CardSeriesID         int
+	Name                 string
+	Priority             int
+	VoiceName            string
+	ReleaseConditionText string
+}
+
+// CharactersRecord mirrors CharactersRecord.java.
+type CharactersRecord struct {
+	ID                             int
+	NameLast                       string
+	NameFirst                      string
+	LatinAlphabetNameLast          string
+	LatinAlphabetNameFirst         string
+	GenerationsID                  int
+	SeriesType                     int
+	IconOrderID                    int
+	CharacterVoice                 string
+	ThemeColor                     string
+	Introduction                   string
+	ShowSeasonFanLvStartTime       time.Time
+	ShowSeasonFanLvEndTime         time.Time
+	IsExistFanLv                   enums.IsExistFanLv
+	StyleType                      enums.StyleType
+	PrintFilterType                enums.PrintFilterType
+	DisplayFullName                string
+	LatinAlpabetFullName           string
+	NameDisplayType                enums.NameDisplayType
+	DisplayGeneration              string
+	GraduateIntroduction           string
+	ContainedCharacters            string
+	MemberProfileCategoryID        int
+	MemberProfileOrder             int
+	IsShowOnlyCardList             int
+	CreateContainedCharactersArray []int `master:"-"`
+}
+
+// ComicsRecord mirrors ComicsRecord.java.
+type ComicsRecord struct {
+	ID                     int
+	Name                   string
+	ViewType               int
+	StartTime              time.Time
+	EndTime                time.Time
+	TabListID              int
+	AppearanceCharacterIDs []int
+}
+
+// MusicsRecord mirrors MusicsRecord.java.
+type MusicsRecord struct {
+	ID                     int
+	OrderID                int
+	Title                  string
+	TitleFurigana          string
+	JacketID               int
+	SoundID                int
+	Description            string
+	GenerationsID          int
+	UnitID                 int
+	CenterCharacterID      int
+	SingerCharacterID      string
+	SupportCharacterID     string
+	MusicType              int
+	ExperienceType         int
+	BeatPointCoefficient   int
+	ApIncrement            int
+	SongTime               int
+	PlayTime               int
+	FeverSectionNo         int
+	PreviewStartTime       int
+	PreviewEndTime         int
+	PreviewFadeInTime      int
+	PreviewFadeOutTime     int
+	ReleaseConditionType   int
+	ReleaseConditionDetail int
+	ReleaseConditionText   string
+	StartTime              time.Time
+	EndTime                time.Time
+	MaxAp                  int
+	IsVideoMode            enums.IsVideoMode
+	VideoBgID              int
+	SongType               enums.SongType
+	MusicScoreReleaseTime  time.Time
+}
+
+// MusicScoresRecord mirrors MusicScoresRecord.java.
+type MusicScoresRecord struct {
+	ID                       int
+	NormalLevel              int
+	HardLevel                int
+	ExpertLevel              int
+	MasterLevel              int
+	NormalMaxCombo           int
+	HardMaxCombo             int
+	ExpertMaxCombo           int
+	MasterMaxCombo           int
+	ShouldVerifyNotesCount   int
+	ScoreRewardSeriesID      int
+	NormalGainMusicExp       int
+	HardGainMusicExp         int
+	ExpertGainMusicExp       int
+	MasterGainMusicExp       int
+	NormalDropRewardSeriesID int
+	HardDropRewardSeriesID   int
+	ExpertDropRewardSeriesID int
+	MasterDropRewardSeriesID int
+}
+
+// StickersRecord mirrors StickersRecord.java.
+type StickersRecord struct {
+	ID                    int
+	Name                  string
+	Text                  string
+	CategoryType          int
+	CategoryName          enums.StickerCategoryName
+	SeasonID              int
+	CharactersID          int
+	Priority              int
+	IsVariant             int
+	RequirementType       int
+	RequirementDetail     string
+	RequirementValue      int
+	RequirementText       string
+	EditRequirementType   int
+	EditRequirementDetail string
+	EditRequirementValue  int
+	EditRequirementText   string
+	IsVisibleOnlyPossess  int
+	StartTime             time.Time
+	EndTime               time.Time
+	AvailableStartTime    time.Time
+	AvailableEndTime      time.Time
+	VariantStartTime      time.Time
+	VariantEndTime        time.Time
+}
+
+// SeasonsRecord is seasons.tsv. Columns are decoded from the binary table
+// (there is no Java record for it): id, name, start, end. The fifth column
+// (0/1, meaning unknown) is not read.
+type SeasonsRecord struct {
+	ID        int
+	Name      string
+	StartTime time.Time
+	EndTime   time.Time
+}
+
+// MemberFanLevelsRecord is memberfanlevels.tsv (decoded from the binary
+// table): the experience needed for each member fan level. TotalExp is the
+// cumulative experience at which Level is reached (level 1 is 0 and has no
+// row).
+type MemberFanLevelsRecord struct {
+	ID       int
+	Level    int
+	Exp      int
+	TotalExp int
+}
+
+// SeasonFanLevelsRecord is seasonfanlevels.tsv (decoded from the binary
+// table): like MemberFanLevelsRecord, per season; SeasonID 0 is the default
+// table for seasons without their own rows.
+type SeasonFanLevelsRecord struct {
+	ID       int
+	SeasonID int
+	Level    int
+	Exp      int
+	TotalExp int
+}
+
+// CardRaritiesRecord is cardrarities.tsv (decoded from the binary table):
+// a rarity and its max style level for each limit break count (0-4). The
+// last two columns (sort orders) are not read.
+type CardRaritiesRecord struct {
+	ID               int
+	Name             string
+	MaxStyleLevelLB0 int
+	MaxStyleLevelLB1 int
+	MaxStyleLevelLB2 int
+	MaxStyleLevelLB3 int
+	MaxStyleLevelLB4 int
+}
+
+// MaxStyleLevel is the max style level after limitBreaks limit breaks.
+func (r *CardRaritiesRecord) MaxStyleLevel(limitBreaks int) int {
+	levels := [...]int{r.MaxStyleLevelLB0, r.MaxStyleLevelLB1, r.MaxStyleLevelLB2, r.MaxStyleLevelLB3, r.MaxStyleLevelLB4}
+	return levels[max(0, min(limitBreaks, len(levels)-1))]
+}
+
+// ItemsRecord is items.tsv (decoded from the binary table; columns as the
+// client's ItemsRecord).
+type ItemsRecord struct {
+	ID             int
+	Name           string
+	NameFurigana   string
+	ItemType       int
+	ItemCategory   int
+	Rarity         int
+	EffectValue    int
+	LimitNum       int
+	RequestableNum int
+	Description    string
+	StartTime      time.Time
+	EndTime        time.Time
+}
+
+// CardLevelsRecord is cardlevels.tsv (decoded from the binary table): the
+// Style Pt. needed to reach a style level. Rarity is the level table (3, 4,
+// 5 or 8), Exp the cost of this level, TotalExp the cost from level 1.
+type CardLevelsRecord struct {
+	ID       int
+	Rarity   int
+	Level    int
+	Exp      int64
+	TotalExp int64
+}
+
+// MissionsRecord is missions.tsv (decoded from the binary table; columns as
+// the client's MissionsRecord).
+type MissionsRecord struct {
+	ID                     int
+	Name                   string
+	Description            string
+	MissionType            int
+	MissionConditionType   int
+	MissionConditionNum    int64
+	MissionConditionDetail int
+	OpenType               int
+	NextMissionsID         int
+	SortOrder              int
+	TransitionContentsID   int
+	StartTime              time.Time
+	EndTime                time.Time
+	Hint                   int
+}
+
+// MusicScoreRewardsRecord is musicscorerewards.tsv (decoded from the binary
+// table): for a score reward series, the thresholds of the C/B/A/S grades
+// and the reward (musicscorerewarddatas.tsv id) of each. ScoreRewardType 0
+// grades the high score; 1-4 grade the max combo on that difficulty, as a
+// percentage of the chart's notes.
+type MusicScoreRewardsRecord struct {
+	ID                  int
+	ScoreRewardSeriesID int
+	ScoreRewardType     int
+	Threshold1          int64
+	Threshold2          int64
+	Threshold3          int64
+	Threshold4          int64
+	Reward1             int
+	Reward2             int
+	Reward3             int
+	Reward4             int
+}
+
+// Grade is how many thresholds v reaches (0 = none, 4 = S).
+func (r *MusicScoreRewardsRecord) Grade(v int64) int {
+	g := 0
+	for _, t := range []int64{r.Threshold1, r.Threshold2, r.Threshold3, r.Threshold4} {
+		if v >= t {
+			g++
+		}
+	}
+	return g
+}
+
+// RewardID is the musicscorerewarddatas.tsv id for reaching grade (1-4).
+func (r *MusicScoreRewardsRecord) RewardID(grade int) int {
+	switch grade {
+	case 1:
+		return r.Reward1
+	case 2:
+		return r.Reward2
+	case 3:
+		return r.Reward3
+	case 4:
+		return r.Reward4
+	}
+	return 0
+}
+
+// MusicScoreRewardDatasRecord is musicscorerewarddatas.tsv: one reward.
+// RewardType is the enums.ItemType code.
+type MusicScoreRewardDatasRecord struct {
+	ID           int
+	MissionStars int
+	RewardType   int
+	RewardItemID int
+	RewardNum    int
+}
+
+// MusicLevelsRecord is musiclevels.tsv: the music mastery experience needed
+// for each mastery level. TotalExp is the experience from level 1.
+type MusicLevelsRecord struct {
+	ID       int
+	Type     int
+	Level    int
+	Exp      int64
+	TotalExp int64
+}
