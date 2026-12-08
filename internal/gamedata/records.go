@@ -540,3 +540,95 @@ func (r *CardEvolutionMaterialsRecord) Costs() map[int]int64 {
 	}
 	return out
 }
+
+// RhythmGameClassDatasRecord is rhythmgameclassdatas.tsv: one class (D1,
+// D2, ...) of a class mission. The class is reached once the progress of
+// its condition type (enums.RhythmGameConditionType) is GoalCount.
+type RhythmGameClassDatasRecord struct {
+	ID                      int
+	Name                    string
+	RhythmGameConditionType int
+	RhythmGameClassesID     int
+	ClassTier               int
+	GoalCount               int64
+	OrderID                 int
+	ReleaseStartTime        time.Time
+	ReleaseEndTime          time.Time
+}
+
+// RhythmGameClassMissionRewardsRecord is rhythmgameclassmissionrewards.tsv:
+// one reward of reaching a class. RewardType is the enums.ItemType code.
+type RhythmGameClassMissionRewardsRecord struct {
+	ID                     int
+	RhythmGameClassDatasID int
+	RewardType             int
+	RewardItemID           int
+	RewardNum              int
+	OrderID                int
+}
+
+// RhythmGameTotalMissionsRecord is rhythmgametotalmissions.tsv: reached
+// once every class mission's class is at order
+// ConditionRhythmGameClassDatasOrderID.
+type RhythmGameTotalMissionsRecord struct {
+	ID                                   int
+	Description                          string
+	ConditionRhythmGameClassDatasOrderID int
+	OrderID                              int
+	ReleaseStartTime                     time.Time
+	ReleaseEndTime                       time.Time
+}
+
+// RhythmGameTotalMissionRewardsRecord is rhythmgametotalmissionrewards.tsv:
+// one reward of a total mission. RewardType is the enums.ItemType code.
+type RhythmGameTotalMissionRewardsRecord struct {
+	ID                        int
+	RhythmGameTotalMissionsID int
+	RewardType                int
+	RewardItemID              int
+	RewardNum                 int
+	OrderID                   int
+}
+
+// GrandPrixRecord is grandprix.tsv: one Live Grand Prix. It is shown from
+// InfoStartTime to InfoEndTime and played from StartTime to EndTime.
+type GrandPrixRecord struct {
+	ID                       int
+	Name                     string
+	Description              string
+	GrandPrixType            int // 1 = personal, 2 = circle
+	GuildRankingTabs         string
+	PersonalRankingTabs      string
+	GuildPresentCommentID    int
+	PersonalPresentCommentID int
+	InfoStartTime            time.Time
+	InfoEndTime              time.Time
+	StartTime                time.Time
+	EndTime                  time.Time
+}
+
+// GrandPrixRhythmGameSeriesRecord is grandprixrhythmgameseries.tsv: one
+// rhythm game stage of a grand prix. QuestMusicsType is a
+// GameDefine.eQuestMusicsType: 1 and 2 play the song QuestMusicsDetail (1
+// only once learned).
+type GrandPrixRhythmGameSeriesRecord struct {
+	ID                int
+	GrandPrixesID     int
+	Name              string
+	Description       string
+	OrderID           int
+	QuestMusicsType   int
+	QuestMusicsDetail int
+}
+
+// GrandPrixPointBonusesRecord is grandprixpointbonuses.tsv: one point
+// bonus of a grand prix (enums GrandPrixPointBonusType TargetType).
+// BonusValue is in 1/10000 (10000 = x1).
+type GrandPrixPointBonusesRecord struct {
+	ID            int64
+	GrandPrixesID int
+	TargetType    int
+	TargetDetail  int
+	TargetNum     int
+	BonusValue    int
+}

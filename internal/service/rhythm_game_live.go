@@ -39,14 +39,32 @@ const (
 //
 // Drop rewards and campaigns are not implemented (empty lists).
 func (s *RhythmGameService) SetFinish(u *userdata.User, req *dto.RhythmGameLiveSetFinishRequest) (dto.RhythmGameLiveSetFinishResponse, error) {
-	var resp dto.RhythmGameLiveSetFinishResponse
+	live, err := s.currentLive(u, false)
+	if err != nil {
+		return dto.RhythmGameLiveSetFinishResponse{}, err
+	}
+	return s.finish(u, live, req)
+}
+
+// currentLive is u's live in progress, which must be a grand prix live or
+// not as grandPrix says.
+func (s *RhythmGameService) currentLive(u *userdata.User, grandPrix bool) (*userdata.Live, error) {
 	live, err := s.users.CurrentLive(u.ID)
 	if errors.Is(err, userdata.ErrNotFound) {
-		return resp, fmt.Errorf("no live in progress: %w", ErrBadRequest)
+		return nil, fmt.Errorf("no live in progress: %w", ErrBadRequest)
 	}
 	if err != nil {
-		return resp, err
+		return nil, err
 	}
+	if (live.GrandPrixSeriesID != 0) != grandPrix {
+		return nil, fmt.Errorf("the live in progress (grand prix stage %d) is not ended here: %w", live.GrandPrixSeriesID, ErrBadRequest)
+	}
+	return live, nil
+}
+
+// finish saves the result of live (see SetFinish).
+func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *dto.RhythmGameLiveSetFinishRequest) (dto.RhythmGameLiveSetFinishResponse, error) {
+	var resp dto.RhythmGameLiveSetFinishResponse
 	chart, ok := s.store.MusicScores.Get(live.MusicID)
 	if !ok {
 		return resp, fmt.Errorf("music %d has no chart: %w", live.MusicID, ErrBadRequest)
@@ -74,7 +92,9 @@ func (s *RhythmGameService) SetFinish(u *userdata.User, req *dto.RhythmGameLiveS
 	status, bestStreak := judge(req.NotesResultList, cleared)
 
 	// The song's record before and after.
-	before := userdata.RhythmGameMusic{MusicID: live.MusicID, MasteryLevel: 1}
+	// A song without a row is learned unless only played as a grand prix
+	// theme song (set_start checks it is learned).
+	before := userdata.RhythmGameMusic{MusicID: live.MusicID, MasteryLevel: 1, Learned: live.GrandPrixSeriesID == 0}
 	var scoreBefore userdata.MusicScore
 	if rec := saved[live.MusicID]; rec != nil {
 		before = *rec

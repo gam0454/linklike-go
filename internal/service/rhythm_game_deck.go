@@ -1,8 +1,10 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"unicode/utf8"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/userdata"
@@ -70,4 +72,19 @@ func (s *RhythmGameService) SetResetDeck(u *userdata.User, req *dto.RhythmGameDe
 		return dto.Empty{}, fmt.Errorf("no deck %d: %w", req.DeckNo, ErrBadRequest)
 	}
 	return dto.Empty{}, s.users.SetDeckCards(u.ID, []userdata.Deck{{DeckNo: req.DeckNo}})
+}
+
+// deckNameMaxLen is the longest deck name accepted, in characters.
+const deckNameMaxLen = 100
+
+// SetDeckName renames u's deck deck_no. The response has no body fields.
+func (s *RhythmGameService) SetDeckName(u *userdata.User, req *dto.RhythmGameDeckSetDeckNameRequest) (dto.Empty, error) {
+	if n := utf8.RuneCountInString(req.Name); n == 0 || n > deckNameMaxLen {
+		return dto.Empty{}, fmt.Errorf("bad deck name %q: %w", req.Name, ErrBadRequest)
+	}
+	err := s.users.SetDeckName(u.ID, req.DeckNo, req.Name)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return dto.Empty{}, fmt.Errorf("no deck %d: %w", req.DeckNo, ErrBadRequest)
+	}
+	return dto.Empty{}, err
 }

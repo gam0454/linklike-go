@@ -39,6 +39,17 @@ type Store struct {
 	skillLvUpCosts         map[[2]int]map[int]int64                        // by {item series, from level}: item id to count
 	CardEvolutionMaterials *OrderedMap[int, *CardEvolutionMaterialsRecord] // by evolved card id
 
+	// Rhythm game class missions and total missions.
+	ClassDatas          map[int][]RhythmGameClassDatasRecord          // by condition type, in order id order
+	ClassMissionRewards map[int][]RhythmGameClassMissionRewardsRecord // by class data id, in order id order
+	TotalMissions       []RhythmGameTotalMissionsRecord               // in order id order
+	TotalMissionRewards map[int][]RhythmGameTotalMissionRewardsRecord // by total mission id, in order id order
+
+	// Live Grand Prix.
+	GrandPrix             *OrderedMap[int, *GrandPrixRecord]
+	GrandPrixSeries       map[int][]GrandPrixRhythmGameSeriesRecord // by grand prix id, in order id order
+	GrandPrixPointBonuses map[int][]GrandPrixPointBonusesRecord     // by grand prix id
+
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
 	SeasonFanLevels map[int][]SeasonFanLevelsRecord // by season id; 0 = default
@@ -204,6 +215,12 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	s.SetSkillLvUpCosts(lvUpItems, lvUpDetails)
+	if err := s.loadClassMissions(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadGrandPrix(masterDir); err != nil {
+		return nil, err
+	}
 	if s.CardEvolutionMaterials, err = loadOrdered(masterDir, "cardevolutionmaterials.tsv", func(r *CardEvolutionMaterialsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
@@ -529,4 +546,109 @@ func pick(difficulty int, v ...int) int {
 		return 0
 	}
 	return v[difficulty-1]
+}
+
+// loadClassMissions loads the rhythm game class missions, total missions
+// and their rewards.
+func (s *Store) loadClassMissions(dir string) error {
+	classes, err := LoadMaster[RhythmGameClassDatasRecord](dir, "rhythmgameclassdatas.tsv")
+	if err != nil {
+		return err
+	}
+	classRewards, err := LoadMaster[RhythmGameClassMissionRewardsRecord](dir, "rhythmgameclassmissionrewards.tsv")
+	if err != nil {
+		return err
+	}
+	totals, err := LoadMaster[RhythmGameTotalMissionsRecord](dir, "rhythmgametotalmissions.tsv")
+	if err != nil {
+		return err
+	}
+	totalRewards, err := LoadMaster[RhythmGameTotalMissionRewardsRecord](dir, "rhythmgametotalmissionrewards.tsv")
+	if err != nil {
+		return err
+	}
+	s.SetClassMissions(classes, classRewards, totals, totalRewards)
+	return nil
+}
+
+// SetClassMissions indexes the rhythm game class and total mission tables.
+func (s *Store) SetClassMissions(classes []RhythmGameClassDatasRecord, classRewards []RhythmGameClassMissionRewardsRecord,
+	totals []RhythmGameTotalMissionsRecord, totalRewards []RhythmGameTotalMissionRewardsRecord) {
+	s.ClassDatas = map[int][]RhythmGameClassDatasRecord{}
+	for _, r := range classes {
+		s.ClassDatas[r.RhythmGameConditionType] = append(s.ClassDatas[r.RhythmGameConditionType], r)
+	}
+	for _, rows := range s.ClassDatas {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+	s.ClassMissionRewards = map[int][]RhythmGameClassMissionRewardsRecord{}
+	for _, r := range classRewards {
+		s.ClassMissionRewards[r.RhythmGameClassDatasID] = append(s.ClassMissionRewards[r.RhythmGameClassDatasID], r)
+	}
+	for _, rows := range s.ClassMissionRewards {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+	s.TotalMissions = slices.Clone(totals)
+	sort.SliceStable(s.TotalMissions, func(i, j int) bool { return s.TotalMissions[i].OrderID < s.TotalMissions[j].OrderID })
+	s.TotalMissionRewards = map[int][]RhythmGameTotalMissionRewardsRecord{}
+	for _, r := range totalRewards {
+		s.TotalMissionRewards[r.RhythmGameTotalMissionsID] = append(s.TotalMissionRewards[r.RhythmGameTotalMissionsID], r)
+	}
+	for _, rows := range s.TotalMissionRewards {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+}
+
+// loadGrandPrix loads the grand prix, their rhythm game stages and point
+// bonuses.
+func (s *Store) loadGrandPrix(dir string) error {
+	var err error
+	if s.GrandPrix, err = loadOrdered(dir, "grandprix.tsv", func(r *GrandPrixRecord) int { return r.ID }); err != nil {
+		return err
+	}
+	series, err := LoadMaster[GrandPrixRhythmGameSeriesRecord](dir, "grandprixrhythmgameseries.tsv")
+	if err != nil {
+		return err
+	}
+	bonuses, err := LoadMaster[GrandPrixPointBonusesRecord](dir, "grandprixpointbonuses.tsv")
+	if err != nil {
+		return err
+	}
+	s.SetGrandPrixSeries(series, bonuses)
+	return nil
+}
+
+// SetGrandPrixSeries indexes the grand prix stages and point bonuses.
+func (s *Store) SetGrandPrixSeries(series []GrandPrixRhythmGameSeriesRecord, bonuses []GrandPrixPointBonusesRecord) {
+	s.GrandPrixSeries = map[int][]GrandPrixRhythmGameSeriesRecord{}
+	for _, r := range series {
+		s.GrandPrixSeries[r.GrandPrixesID] = append(s.GrandPrixSeries[r.GrandPrixesID], r)
+	}
+	for _, rows := range s.GrandPrixSeries {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+	s.GrandPrixPointBonuses = map[int][]GrandPrixPointBonusesRecord{}
+	for _, r := range bonuses {
+		s.GrandPrixPointBonuses[r.GrandPrixesID] = append(s.GrandPrixPointBonuses[r.GrandPrixesID], r)
+	}
+}
+
+// GrandPrixStage returns the grand prix stage seriesID and its grand prix,
+// or nils.
+func (s *Store) GrandPrixStage(seriesID int) (*GrandPrixRhythmGameSeriesRecord, *GrandPrixRecord) {
+	if s.GrandPrix == nil {
+		return nil, nil
+	}
+	for gpID, rows := range s.GrandPrixSeries {
+		for i := range rows {
+			if rows[i].ID == seriesID {
+				gp, ok := s.GrandPrix.Get(gpID)
+				if !ok {
+					return nil, nil
+				}
+				return &rows[i], gp
+			}
+		}
+	}
+	return nil, nil
 }

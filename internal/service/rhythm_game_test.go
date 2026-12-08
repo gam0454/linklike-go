@@ -51,7 +51,7 @@ func TestRhythmGameHome(t *testing.T) {
 		t.Fatalf("missions = %+v", home.ClassMissionList)
 	}
 
-	if err := users.LearnMusic(u.ID, 2); err != nil {
+	if err := users.LearnMusic(u.ID, 2, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	// Saved play data, written directly until the result APIs exist.

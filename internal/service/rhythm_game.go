@@ -83,7 +83,7 @@ func (s *RhythmGameService) musicList(u *userdata.User) ([]dto.RhythmGameMusic, 
 	out := []dto.RhythmGameMusic{}
 	for _, sc := range s.store.MusicScores.Values() {
 		rec := saved[sc.ID]
-		if rec == nil {
+		if rec == nil || !rec.Learned {
 			m, ok := s.store.Musics.Get(sc.ID)
 			if !ok || m.ReleaseConditionType != musicReleaseFromStart {
 				continue

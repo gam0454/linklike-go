@@ -36,6 +36,12 @@ func (s *PresentBoxService) GetList(u *userdata.User, req *dto.PresentBoxGetList
 	if req.Page < 1 {
 		return dto.PresentBoxGetListResponse{}, fmt.Errorf("bad page %d: %w", req.Page, ErrBadRequest)
 	}
+	if req.Page == 1 {
+		// Mission rewards achieved by owning things are paid out here too.
+		if err := settleMissions(s.store, s.users, u, time.Now()); err != nil {
+			return dto.PresentBoxGetListResponse{}, err
+		}
+	}
 	total, err := s.users.PresentCount(u.ID)
 	if err != nil {
 		return dto.PresentBoxGetListResponse{}, err

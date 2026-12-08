@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"link-like-lovelive/internal/util"
@@ -212,6 +213,36 @@ var migrations = []string{
 		life_time_date     INTEGER
 	);
 	CREATE INDEX user_presents_user ON user_presents (user_id, received_at, created_at);`,
+	// Daily and weekly mission progress belongs to a period; achievement mark
+	// rewards remember the period they were granted in.
+	`ALTER TABLE user_missions ADD COLUMN period TEXT NOT NULL DEFAULT '';
+	CREATE TABLE user_mission_achieve_rewards (
+		user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		reward_id INTEGER NOT NULL,
+		period    TEXT    NOT NULL,
+		PRIMARY KEY (user_id, reward_id)
+	);`,
+	// Grand prix: the stage a live is played on, whether a song played is
+	// learned (a grand prix theme song can be played without), each stage's
+	// deck, and each stage's best score and points.
+	`ALTER TABLE user_rhythm_live ADD COLUMN grand_prix_series_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE user_rhythm_musics ADD COLUMN learned INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE user_grand_prix_deck_cards (
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		series_id     INTEGER NOT NULL,
+		slot_no       INTEGER NOT NULL,
+		id            TEXT    NOT NULL,
+		card_datas_id INTEGER NOT NULL,
+		is_center     INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, series_id, slot_no)
+	);
+	CREATE TABLE user_grand_prix_series (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		series_id   INTEGER NOT NULL,
+		best_score  INTEGER NOT NULL DEFAULT 0,
+		total_point INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, series_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -684,7 +715,7 @@ func (s *SQLiteStore) RhythmGameState(userID int64) (*RhythmGameState, error) {
 
 func (s *SQLiteStore) RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, error) {
 	out := make(map[int]*RhythmGameMusic)
-	rows, err := s.db.Query(`SELECT music_id, mastery_level, mastery_exp, high_score, high_score_status, learned_at
+	rows, err := s.db.Query(`SELECT music_id, mastery_level, mastery_exp, high_score, high_score_status, learned_at, learned
 		FROM user_rhythm_musics WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, err
@@ -693,7 +724,7 @@ func (s *SQLiteStore) RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, 
 	for rows.Next() {
 		m := &RhythmGameMusic{}
 		var at int64
-		if err := rows.Scan(&m.MusicID, &m.MasteryLevel, &m.MasteryExp, &m.HighScore, &m.HighScoreStatus, &at); err != nil {
+		if err := rows.Scan(&m.MusicID, &m.MasteryLevel, &m.MasteryExp, &m.HighScore, &m.HighScoreStatus, &at, &m.Learned); err != nil {
 			return nil, err
 		}
 		m.LearnedAt = fromMS(at)
@@ -722,10 +753,95 @@ func (s *SQLiteStore) RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, 
 	return out, scores.Err()
 }
 
-func (s *SQLiteStore) LearnMusic(userID int64, musicID int) error {
-	_, err := s.db.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, learned_at)
-		VALUES (?, ?, ?) ON CONFLICT (user_id, music_id) DO NOTHING`, userID, musicID, ms(time.Now()))
-	return err
+func (s *SQLiteStore) LearnMusic(userID int64, musicID, itemID int, cost int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	res, err := tx.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, learned_at)
+		VALUES (?, ?, ?) ON CONFLICT (user_id, music_id) DO UPDATE SET learned = 1, learned_at = excluded.learned_at
+		WHERE learned = 0`, userID, musicID, ms(now))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("music %d is already learned: %w", musicID, ErrNotEnough)
+	}
+	if err := spendItem(tx, userID, itemID, cost, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) ReceiveClassMission(userID int64, conditionType, from, to int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var order int
+	err = tx.QueryRow(`SELECT received_order FROM user_rhythm_class_missions WHERE user_id = ? AND condition_type = ?`,
+		userID, conditionType).Scan(&order)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if order != from {
+		return fmt.Errorf("class mission %d: received order is %d, not %d: %w", conditionType, order, from, ErrNotEnough)
+	}
+	if _, err := tx.Exec(`INSERT INTO user_rhythm_class_missions (user_id, condition_type, received_order)
+		VALUES (?, ?, ?) ON CONFLICT (user_id, condition_type) DO UPDATE SET received_order = excluded.received_order`,
+		userID, conditionType, to); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) ReceiveTotalMission(userID int64, from, to int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var order int
+	err = tx.QueryRow(`SELECT received_total_mission_order FROM user_rhythm_game WHERE user_id = ?`, userID).Scan(&order)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if order != from {
+		return fmt.Errorf("received total mission order is %d, not %d: %w", order, from, ErrNotEnough)
+	}
+	if _, err := tx.Exec(`INSERT INTO user_rhythm_game (user_id, received_total_mission_order)
+		VALUES (?, ?) ON CONFLICT (user_id) DO UPDATE SET received_total_mission_order = excluded.received_total_mission_order`,
+		userID, to); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// grant gives the user g's items and free SIsCa.
+func grant(tx *sql.Tx, userID int64, g *Grant) error {
+	if g == nil {
+		return nil
+	}
+	for i := range g.Items {
+		if err := addItem(tx, userID, &g.Items[i]); err != nil {
+			return err
+		}
+	}
+	if g.JewelFree != 0 {
+		if _, err := tx.Exec(`UPDATE users SET jewel_free = jewel_free + ? WHERE id = ?`, g.JewelFree, userID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *SQLiteStore) ClassMissions(userID int64) (map[int]ClassMission, error) {
@@ -942,7 +1058,7 @@ func addItem(db execer, userID int64, it *Item) error {
 }
 
 func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
-	rows, err := s.db.Query(`SELECT mission_id, achieved_num, received FROM user_missions WHERE user_id = ?`, userID)
+	rows, err := s.db.Query(`SELECT mission_id, achieved_num, received, period FROM user_missions WHERE user_id = ?`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -950,7 +1066,7 @@ func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
 	out := make(map[int]Mission)
 	for rows.Next() {
 		var m Mission
-		if err := rows.Scan(&m.MissionID, &m.AchievedNum, &m.Received); err != nil {
+		if err := rows.Scan(&m.MissionID, &m.AchievedNum, &m.Received, &m.Period); err != nil {
 			return nil, err
 		}
 		out[m.MissionID] = m
@@ -1091,23 +1207,90 @@ func (s *SQLiteStore) AddChapterPoint(userID int64, chapterID, categoryID int, p
 	return err
 }
 
-func (s *SQLiteStore) AddMissionProgress(userID int64, missionID int, delta int64) error {
-	_, err := s.db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received)
-		VALUES (?, ?, ?, 0)
-		ON CONFLICT (user_id, mission_id) DO UPDATE SET achieved_num = achieved_num + excluded.achieved_num`,
-		userID, missionID, delta)
+func (s *SQLiteStore) AddMissionProgress(userID int64, missionID int, delta int64, period string) error {
+	_, err := s.db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received, period)
+		VALUES (?, ?, ?, 0, ?)
+		ON CONFLICT (user_id, mission_id) DO UPDATE SET
+			achieved_num = CASE WHEN period = excluded.period THEN achieved_num + excluded.achieved_num ELSE excluded.achieved_num END,
+			received = CASE WHEN period = excluded.period THEN received ELSE 0 END,
+			period = excluded.period`,
+		userID, missionID, delta, period)
 	return err
+}
+
+func (s *SQLiteStore) MissionAchieveRewards(userID int64) (map[int]string, error) {
+	rows, err := s.db.Query(`SELECT reward_id, period FROM user_mission_achieve_rewards WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]string{}
+	for rows.Next() {
+		var id int
+		var period string
+		if err := rows.Scan(&id, &period); err != nil {
+			return nil, err
+		}
+		out[id] = period
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GrantMissionRewards(userID int64, g *MissionGrant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range slices.Sorted(maps.Keys(g.Missions)) {
+		// Progress of another period does not count: it starts over at 0.
+		res, err := tx.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received, period)
+			VALUES (?, ?, 0, 1, ?)
+			ON CONFLICT (user_id, mission_id) DO UPDATE SET
+				achieved_num = CASE WHEN period = excluded.period THEN achieved_num ELSE 0 END,
+				received = 1, period = excluded.period
+			WHERE NOT (period = excluded.period AND received = 1)`, userID, id, g.Missions[id])
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("mission %d: reward already taken: %w", id, ErrNotEnough)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(g.AchieveRewards)) {
+		res, err := tx.Exec(`INSERT INTO user_mission_achieve_rewards (user_id, reward_id, period) VALUES (?, ?, ?)
+			ON CONFLICT (user_id, reward_id) DO UPDATE SET period = excluded.period
+			WHERE period != excluded.period`, userID, id, g.AchieveRewards[id])
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("achievement reward %d: already granted: %w", id, ErrNotEnough)
+		}
+	}
+	now := time.Now()
+	for i := range g.Presents {
+		p := &g.Presents[i]
+		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
+			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) StartLive(userID int64, l *Live) error {
 	_, err := s.db.Exec(`INSERT INTO user_rhythm_live (user_id, music_id, difficulty, deck_no,
-			stamina_magnification, friend_card_player_id, friend_card_id, started_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			stamina_magnification, friend_card_player_id, friend_card_id, started_at, grand_prix_series_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET music_id = excluded.music_id, difficulty = excluded.difficulty,
 			deck_no = excluded.deck_no, stamina_magnification = excluded.stamina_magnification,
 			friend_card_player_id = excluded.friend_card_player_id, friend_card_id = excluded.friend_card_id,
-			started_at = excluded.started_at`,
-		userID, l.MusicID, l.Difficulty, l.DeckNo, l.StaminaMagnification, l.FriendCardPlayerID, l.FriendCardID, ms(time.Now()))
+			started_at = excluded.started_at, grand_prix_series_id = excluded.grand_prix_series_id`,
+		userID, l.MusicID, l.Difficulty, l.DeckNo, l.StaminaMagnification, l.FriendCardPlayerID, l.FriendCardID, ms(time.Now()),
+		l.GrandPrixSeriesID)
 	return err
 }
 
@@ -1115,9 +1298,10 @@ func (s *SQLiteStore) CurrentLive(userID int64) (*Live, error) {
 	l := &Live{}
 	var at int64
 	err := s.db.QueryRow(`SELECT music_id, difficulty, deck_no, stamina_magnification,
-			friend_card_player_id, friend_card_id, started_at
+			friend_card_player_id, friend_card_id, started_at, grand_prix_series_id
 		FROM user_rhythm_live WHERE user_id = ?`, userID).
-		Scan(&l.MusicID, &l.Difficulty, &l.DeckNo, &l.StaminaMagnification, &l.FriendCardPlayerID, &l.FriendCardID, &at)
+		Scan(&l.MusicID, &l.Difficulty, &l.DeckNo, &l.StaminaMagnification, &l.FriendCardPlayerID, &l.FriendCardID, &at,
+			&l.GrandPrixSeriesID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -1142,12 +1326,12 @@ func (s *SQLiteStore) SaveLiveResult(userID int64, r *LiveResult) error {
 
 	m := r.Music
 	if _, err := tx.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, mastery_level, mastery_exp,
-			high_score, high_score_status, learned_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+			high_score, high_score_status, learned_at, learned)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id, music_id) DO UPDATE SET mastery_level = excluded.mastery_level,
 			mastery_exp = excluded.mastery_exp, high_score = excluded.high_score,
 			high_score_status = excluded.high_score_status`,
-		userID, m.MusicID, m.MasteryLevel, m.MasteryExp, m.HighScore, m.HighScoreStatus, ms(time.Now())); err != nil {
+		userID, m.MusicID, m.MasteryLevel, m.MasteryExp, m.HighScore, m.HighScoreStatus, ms(time.Now()), m.Learned); err != nil {
 		return err
 	}
 	sc := r.Score
@@ -1389,4 +1573,106 @@ func fromNullMS(v sql.NullInt64) *time.Time {
 	}
 	t := fromMS(v.Int64)
 	return &t
+}
+
+func (s *SQLiteStore) SetDeckName(userID int64, deckNo int, name string) error {
+	res, err := s.db.Exec(`UPDATE user_decks SET name = ? WHERE user_id = ? AND deck_no = ?`, name, userID, deckNo)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) GrandPrixDecks(userID int64) (map[int][]GrandPrixDeckCard, error) {
+	rows, err := s.db.Query(`SELECT series_id, slot_no, id, card_datas_id, is_center
+		FROM user_grand_prix_deck_cards WHERE user_id = ? ORDER BY series_id, slot_no`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int][]GrandPrixDeckCard{}
+	for rows.Next() {
+		var series int
+		var c GrandPrixDeckCard
+		if err := rows.Scan(&series, &c.SlotNo, &c.ID, &c.CardDatasID, &c.IsCenter); err != nil {
+			return nil, err
+		}
+		out[series] = append(out[series], c)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SetGrandPrixDecks(userID int64, decks map[int][]GrandPrixDeckCard) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for series, cards := range decks {
+		if _, err := tx.Exec(`DELETE FROM user_grand_prix_deck_cards WHERE user_id = ? AND series_id = ?`, userID, series); err != nil {
+			return err
+		}
+		for _, c := range cards {
+			if _, err := tx.Exec(`INSERT INTO user_grand_prix_deck_cards (user_id, series_id, slot_no, id, card_datas_id, is_center)
+				VALUES (?, ?, ?, ?, ?, ?)`, userID, series, c.SlotNo, c.ID, c.CardDatasID, boolInt(c.IsCenter)); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GrandPrixResults(userID int64) (map[int]GrandPrixResult, error) {
+	rows, err := s.db.Query(`SELECT series_id, best_score, total_point FROM user_grand_prix_series WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]GrandPrixResult{}
+	for rows.Next() {
+		var series int
+		var r GrandPrixResult
+		if err := rows.Scan(&series, &r.BestScore, &r.TotalPoint); err != nil {
+			return nil, err
+		}
+		out[series] = r
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddGrandPrixResult(userID int64, seriesID int, score, point int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_grand_prix_series (user_id, series_id, best_score, total_point)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, series_id) DO UPDATE SET best_score = max(best_score, excluded.best_score),
+			total_point = total_point + excluded.total_point`, userID, seriesID, score, point)
+	return err
+}
+
+func (s *SQLiteStore) GrandPrixTotals(seriesIDs []int) (map[int64]int64, error) {
+	out := map[int64]int64{}
+	if len(seriesIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(seriesIDs))
+	for i, id := range seriesIDs {
+		args[i] = id
+	}
+	rows, err := s.db.Query(`SELECT user_id, SUM(total_point) FROM user_grand_prix_series
+		WHERE series_id IN (?`+strings.Repeat(", ?", len(seriesIDs)-1)+`)
+		GROUP BY user_id HAVING SUM(total_point) > 0`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var user, total int64
+		if err := rows.Scan(&user, &total); err != nil {
+			return nil, err
+		}
+		out[user] = total
+	}
+	return out, rows.Err()
 }

@@ -167,3 +167,40 @@ type RhythmGameDeckSetResetRequest struct {
 type RhythmGameDeckModifyDeckListRequest struct {
 	ModifyDeckList []ModifyRhythmGameDeck `json:"modify_deck_list"`
 }
+
+type RhythmGameDeckSetDeckNameRequest struct {
+	Name   string `json:"name"`
+	DeckNo int    `json:"deck_no"`
+}
+
+type RhythmGameSetMusicRequest struct {
+	MusicID int `json:"music_id"`
+}
+
+type RhythmGameSetMusicResponse struct {
+	MusicInfo    RhythmGameMusic    `json:"music_info"`
+	ConsumedItem RhythmGameItemInfo `json:"consumed_item"`
+}
+
+// RhythmGameItemInfo is a stack of an item and how many of it the player
+// holds.
+type RhythmGameItemInfo struct {
+	DItemDatasID string         `json:"d_item_datas_id"`
+	ItemID       int            `json:"item_id"`
+	ItemType     enums.ItemType `json:"item_type"`
+	ItemNum      int            `json:"item_num"`
+}
+
+type RhythmGameReceiveClassMissionRequest struct {
+	TargetConditionType enums.RhythmGameConditionType `json:"target_condition_type"`
+}
+
+type RhythmGameReceiveClassMissionResponse struct {
+	ReceivedClassDataIDs []int                      `json:"received_class_data_ids"`
+	ClassMissionInfo     RhythmGameClassMissionInfo `json:"class_mission_info"`
+}
+
+type RhythmGameReceiveTotalMissionResponse struct {
+	ReceivedTotalMissionIDs   []int `json:"received_total_mission_ids"`
+	ReceivedTotalMissionOrder int   `json:"received_total_mission_order"`
+}

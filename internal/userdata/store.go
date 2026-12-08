@@ -139,9 +139,12 @@ type RhythmGameState struct {
 
 // RhythmGameMusic is the player's record of one rhythm game song. A row
 // exists once the song is learned with Music Pt. (rhythm_game/set_music) or
-// played; songs learned from the start have no row until played.
+// played; songs learned from the start have no row until played. Learned is
+// false for a song only played as a grand prix theme song; SaveLiveResult
+// keeps it as saved once the row exists.
 type RhythmGameMusic struct {
 	MusicID         int
+	Learned         bool
 	MasteryLevel    int
 	MasteryExp      int64
 	HighScore       int64
@@ -178,6 +181,21 @@ type Item struct {
 	LimitDateTime *time.Time
 }
 
+// Grant is rewards given at once: item stacks (as AddItem) and free SIsCa.
+type Grant struct {
+	Items     []Item
+	JewelFree int64
+}
+
+// MissionGrant is mission rewards paid out together: missions and
+// achievement mark rewards (missionachieverewards.tsv ids), each with the
+// period it is taken in, and the presents they give.
+type MissionGrant struct {
+	Missions       map[int]string
+	AchieveRewards map[int]string
+	Presents       []Present
+}
+
 // Present is an item waiting in the player's present box. LifeTimeType is
 // enums.LifeTimeType: how long the item lasts once received (LifeTimeDays,
 // or until LifeTimeDate).
@@ -199,7 +217,8 @@ type Present struct {
 type Mission struct {
 	MissionID   int
 	AchievedNum int64
-	Received    bool // reward taken
+	Received    bool   // reward taken
+	Period      string // the daily/weekly period the progress belongs to; "" for the others
 }
 
 // Live is the rhythm game live a player has started (rhythm_game_live/
@@ -213,6 +232,22 @@ type Live struct {
 	FriendCardPlayerID   string
 	FriendCardID         string
 	StartedAt            time.Time
+	GrandPrixSeriesID    int // grand prix stage played; 0 = a normal live
+}
+
+// GrandPrixDeckCard is a card in a grand prix stage's deck. ID is its
+// series_deck_card_datas_id.
+type GrandPrixDeckCard struct {
+	ID          string
+	SlotNo      int
+	CardDatasID int
+	IsCenter    bool
+}
+
+// GrandPrixResult is the player's record on one grand prix stage.
+type GrandPrixResult struct {
+	BestScore  int64
+	TotalPoint int64
 }
 
 // LiveResult is everything a finished live changes, saved at once by
@@ -301,8 +336,18 @@ type Store interface {
 	RhythmGameState(userID int64) (*RhythmGameState, error)
 	// RhythmGameMusics returns the user's song records by music id.
 	RhythmGameMusics(userID int64) (map[int]*RhythmGameMusic, error)
-	// LearnMusic records a song as learned; learning it again is not an error.
-	LearnMusic(userID int64, musicID int) error
+	// LearnMusic records a song as learned, spending cost of itemID (as
+	// SetStyleLevel), in one transaction. ErrNotEnough if the song is
+	// already learned or the user holds less.
+	LearnMusic(userID int64, musicID, itemID int, cost int64) error
+	// ReceiveClassMission raises the received order of the user's class
+	// mission conditionType from `from` to `to` and grants g, in one
+	// transaction. ErrNotEnough if the received order is no longer `from`.
+	ReceiveClassMission(userID int64, conditionType, from, to int, g *Grant) error
+	// ReceiveTotalMission raises the user's received total mission order
+	// from `from` to `to` and grants g, in one transaction. ErrNotEnough if
+	// it is no longer `from`.
+	ReceiveTotalMission(userID int64, from, to int, g *Grant) error
 	// ClassMissions returns the user's class mission progress by condition
 	// type; missions without progress are absent.
 	ClassMissions(userID int64) (map[int]ClassMission, error)
@@ -388,8 +433,17 @@ type Store interface {
 	// grants items (as AddItem), in one transaction. ErrNotEnough if it was
 	// already taken or the user has no progress on it.
 	ReceiveMission(userID int64, missionID int, items []Item) error
-	// AddMissionProgress adds delta to the user's progress on missionID.
-	AddMissionProgress(userID int64, missionID int, delta int64) error
+	// AddMissionProgress adds delta to the user's progress on missionID in
+	// period. Progress saved for another period is replaced (achieved_num
+	// becomes delta, the reward is no longer taken).
+	AddMissionProgress(userID int64, missionID int, delta int64, period string) error
+	// MissionAchieveRewards returns, by missionachieverewards.tsv id, the
+	// period each achievement mark reward was last granted in.
+	MissionAchieveRewards(userID int64) (map[int]string, error)
+	// GrantMissionRewards marks the rewards of g taken and puts g.Presents
+	// in the user's present box, in one transaction. ErrNotEnough (and
+	// nothing changed) if any of them was already taken in its period.
+	GrantMissionRewards(userID int64, g *MissionGrant) error
 
 	// StartLive records l as the user's live in progress, replacing any
 	// unfinished one.
@@ -413,6 +467,25 @@ type Store interface {
 	// stays filled keeps its deck card id; a newly filled one gets
 	// c.DeckCardID.
 	SetDeckCards(userID int64, decks []Deck) error
+	// SetDeckName renames the user's deck deckNo; ErrNotFound if there is
+	// no such deck.
+	SetDeckName(userID int64, deckNo int, name string) error
+
+	// GrandPrixDecks returns the user's grand prix stage decks by
+	// grandprixrhythmgameseries id, cards in slot order.
+	GrandPrixDecks(userID int64) (map[int][]GrandPrixDeckCard, error)
+	// SetGrandPrixDecks replaces the cards of each stage deck in decks (an
+	// empty list empties it), in one transaction.
+	SetGrandPrixDecks(userID int64, decks map[int][]GrandPrixDeckCard) error
+	// GrandPrixResults returns the user's grand prix stage records by
+	// grandprixrhythmgameseries id.
+	GrandPrixResults(userID int64) (map[int]GrandPrixResult, error)
+	// AddGrandPrixResult records a play on stage seriesID: the best score
+	// only goes up, the points add up.
+	AddGrandPrixResult(userID int64, seriesID int, score, point int64) error
+	// GrandPrixTotals returns every user's total points over the stages
+	// seriesIDs, by user id; users without points are absent.
+	GrandPrixTotals(seriesIDs []int) (map[int64]int64, error)
 
 	Close() error
 }

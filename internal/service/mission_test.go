@@ -10,6 +10,7 @@ import (
 	_ "modernc.org/sqlite"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
@@ -35,7 +36,7 @@ func TestStepUpBeginnerList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 94001, 3, 1), (1, 94002, 2, 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received) VALUES (1, 94001, 3, 1), (1, 94002, 2, 0)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -73,7 +74,7 @@ func TestBeginnerList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 900101, 1, 1), (1, 900102, 5, 0), (1, 900203, 2, 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received) VALUES (1, 900101, 1, 1), (1, 900102, 5, 0), (1, 900203, 2, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if err := users.ReceiveMissionBanner(u.ID, 91); err != nil {
@@ -148,7 +149,9 @@ func TestMissionGetList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 10010001, 3, 0), (1, 10010002, 9, 0), (1, 20010001, 50, 0), (1, 20010002, 60, 0)`); err != nil {
+	day := missionPeriod(enums.MissionTypeDaily, time.Now())
+	week := missionPeriod(enums.MissionTypeWeekly, time.Now())
+	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 10010001, 3, 0, ?1), (1, 10010002, 9, 0, ?1), (1, 20010001, 50, 0, ?2), (1, 20010002, 60, 0, ?2)`, day, week); err != nil {
 		t.Fatal(err)
 	}
 
@@ -237,7 +240,7 @@ func TestSetStepUpBeginnerReward(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 94001, 1, 0), (1, 94002, 2, 0), (1, 10010001, 1, 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received) VALUES (1, 94001, 1, 0), (1, 94002, 2, 0), (1, 10010001, 1, 0)`); err != nil {
 		t.Fatal(err)
 	}
 	s := NewMissionService(store, users)
@@ -266,5 +269,123 @@ func TestSetStepUpBeginnerReward(t *testing.T) {
 	}
 	if _, err := set(94001); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("twice: %v", err)
+	}
+}
+
+func TestMissionPeriod(t *testing.T) {
+	jst := time.FixedZone("JST", 9*60*60)
+	for _, c := range []struct {
+		at        time.Time
+		day, week string
+	}{
+		{time.Date(2026, 12, 9, 12, 0, 0, 0, jst), "2026-12-09", "W2026-12-07"},  // Wednesday
+		{time.Date(2026, 12, 7, 3, 59, 0, 0, jst), "2026-12-06", "W2026-11-30"},  // Monday before 04:00
+		{time.Date(2026, 12, 7, 4, 0, 0, 0, jst), "2026-12-07", "W2026-12-07"},   // Monday 04:00
+		{time.Date(2026, 12, 13, 23, 0, 0, 0, jst), "2026-12-13", "W2026-12-07"}, // Sunday
+	} {
+		if d := missionPeriod(enums.MissionTypeDaily, c.at); d != c.day {
+			t.Errorf("%v: day %q, want %q", c.at, d, c.day)
+		}
+		if w := missionPeriod(enums.MissionTypeWeekly, c.at); w != c.week {
+			t.Errorf("%v: week %q, want %q", c.at, w, c.week)
+		}
+	}
+	if p := missionPeriod(enums.MissionTypeMain, time.Now()); p != "" {
+		t.Errorf("main period %q", p)
+	}
+}
+
+func TestMissionRewardsToPresentBox(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.db")
+	users, err := userdata.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	end := time.Now().AddDate(1, 0, 0)
+	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
+	for _, m := range []*gamedata.MissionsRecord{
+		{ID: 10010001, MissionType: 1, MissionConditionType: 113, MissionConditionNum: 2},
+		{ID: 30010001, MissionType: 3, MissionConditionType: 113, MissionConditionNum: 1},
+	} {
+		m.EndTime = end
+		store.Missions.Put(m.ID, m)
+	}
+	store.MissionRewards = map[int][]gamedata.MissionRewardsRecord{
+		10010001: {{MissionsID: 10010001, RewardCategory: 1, RewardNum: 3}},
+		30010001: {{MissionsID: 30010001, RewardCategory: 2, RewardType: 3, ItemsID: 1002001, RewardNum: 200}},
+	}
+	store.MissionAchieveRewards = map[int][]gamedata.MissionAchieveRewardsRecord{
+		1: {{ID: 1, MissionType: 1, AchieveMarkNum: 3, RewardType: 1, ItemsID: 3004000, RewardNum: 10}},
+	}
+	presents := func() []userdata.Present {
+		p, err := users.Presents(u.ID, 0, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	count := func() {
+		if err := countMission(store, users, u, enums.MissionConditionType(113)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The main mission is achieved at once; its item goes to the box, with no limit.
+	count()
+	if p := presents(); len(p) != 1 || p[0].ItemID != 1002001 || p[0].Num != 200 || p[0].ReceiptLimitTime != nil || p[0].Comment != missionPresentComment {
+		t.Fatalf("presents = %+v", p)
+	}
+	// The daily mission's 3 marks reach the daily mark reward, once.
+	count()
+	count()
+	p := presents()
+	if len(p) != 2 {
+		t.Fatalf("presents = %+v", p)
+	}
+	var mark userdata.Present
+	for _, x := range p {
+		if x.ItemID == 3004000 {
+			mark = x
+		}
+	}
+	if mark.Num != 10 || mark.ReceiptLimitTime == nil || mark.Comment != dailyMissionPresentComment {
+		t.Fatalf("mark present = %+v", mark)
+	}
+	if _, err := NewMissionService(store, users).GetList(u); err != nil || len(presents()) != 2 {
+		t.Fatalf("presents after get_list = %d, %v", len(presents()), err)
+	}
+
+	// The next day the daily mission starts over and can pay out again.
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE user_missions SET period = 'old' WHERE mission_id = 10010001`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE user_mission_achieve_rewards SET period = 'old'`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewMissionService(store, users).GetList(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := got.MissionList[0].MissionList; len(l) != 1 || l[0].AchievedNum != 0 || l[0].IsAchieved {
+		t.Fatalf("daily after reset = %+v", l)
+	}
+	count()
+	count()
+	if p := presents(); len(p) != 3 {
+		t.Fatalf("presents after reset = %+v", p)
+	}
+	if m, _ := users.Missions(u.ID); m[10010001].AchievedNum != 2 || !m[10010001].Received || m[10010001].Period == "old" {
+		t.Fatalf("daily progress = %+v", m[10010001])
 	}
 }
