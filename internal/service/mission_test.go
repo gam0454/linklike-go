@@ -137,7 +137,10 @@ func TestMissionGetList(t *testing.T) {
 		20010001: {{MissionsID: 20010001, RewardCategory: 1, RewardNum: 2}},
 	}
 	store.MissionAchieveRewards = map[int][]gamedata.MissionAchieveRewardsRecord{
-		2: {{MissionType: 2, AchieveMarkNum: 2, RewardType: 3, ItemsID: 1002001, RewardNum: 50}},
+		2: {
+			{MissionType: 2, AchieveMarkNum: 2, RewardType: 3, ItemsID: 1002001, RewardNum: 50},
+			{MissionType: 2, AchieveMarkNum: 5, RewardType: 1, ItemsID: 3006301, RewardNum: 1},
+		},
 	}
 
 	db, err := sql.Open("sqlite", path)
@@ -145,7 +148,7 @@ func TestMissionGetList(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 10010001, 3, 1), (1, 10010002, 9, 0), (1, 20010001, 50, 1), (1, 20010002, 60, 0)`); err != nil {
+	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 10010001, 3, 0), (1, 10010002, 9, 0), (1, 20010001, 50, 0), (1, 20010002, 60, 0)`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -154,18 +157,21 @@ func TestMissionGetList(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := got.MissionList
-	if len(g) != 3 || g[0].StartDate == nil || g[2].StartDate != nil {
+	if len(g) != 3 || g[0].StartDate != nil || g[1].EndDate != nil {
 		t.Fatalf("groups = %+v", g)
 	}
-	// Received daily mission is gone; the other is capped at its condition.
-	if l := g[0].MissionList; len(l) != 1 || l[0].MissionID != 10010002 || l[0].AchievedNum != 5 || !l[0].IsAchieved {
+	// Both daily missions, capped at their condition.
+	if l := g[0].MissionList; len(l) != 2 || l[0].AchievedNum != 3 || !l[0].IsAchieved || l[1].AchievedNum != 5 {
 		t.Fatalf("daily = %+v", l)
 	}
-	// The weekly chain moved on to its next step; its marks count.
-	if l := g[1].MissionList; len(l) != 1 || l[0].MissionID != 20010002 || l[0].AchievedNum != 60 || l[0].IsAchieved {
+	// The achieved first chain step stays listed, followed by the next one.
+	if l := g[1].MissionList; len(l) != 2 || l[0].MissionID != 20010001 || !l[0].IsAchieved || l[1].MissionID != 20010002 || l[1].AchievedNum != 60 || l[1].IsAchieved {
 		t.Fatalf("weekly = %+v", l)
 	}
-	if a := g[1].AchieveRewardList; len(a) != 1 || a[0].AchievedNum != 2 || !a[0].IsAchieved || a[0].RewardList[0].ItemID != 1002001 {
+	// Two marks from the achieved chain step reach the first step (2) but not the second (+3).
+	a := g[1].AchieveRewardList
+	if len(a) != 2 || a[0].TargetNum != 3 || a[0].AchievedNum != 0 || a[0].IsAchieved ||
+		a[1].TargetNum != 2 || a[1].AchievedNum != 2 || !a[1].IsAchieved || a[1].RewardList[0].ItemID != 1002001 {
 		t.Fatalf("weekly achieve = %+v", a)
 	}
 	// Main missions measured on owned cards.

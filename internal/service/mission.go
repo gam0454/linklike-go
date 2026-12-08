@@ -27,14 +27,21 @@ func NewMissionService(store *gamedata.Store, users userdata.Store) *MissionServ
 var missionTabs = []enums.MissionType{enums.MissionTypeDaily, enums.MissionTypeWeekly, enums.MissionTypeMain}
 
 // GetList returns the daily, weekly and main missions with u's progress,
-// each tab's achievement mark rewards, and the common mission stars.
+// each tab's achievement mark rewards, and the common mission stars, in
+// the official server's shape (captures of mission/get_list):
 //
-// A mission chain (next_missions_id) shows its first step u has not
-// received; received missions without a next step are left out. Main
-// missions about what u owns (unique cards, style levels, member fan
+//   - start_date and end_date are null on every tab.
+//   - A mission chain (next_missions_id) lists its steps up to the first one
+//     not achieved; achieved steps stay listed.
+//   - A tab's marks are the mark rewards of its achieved missions: missions
+//     have no receive API, they pay out when achieved.
+//   - Each achievement reward step's target_num is the marks it needs past
+//     the previous step, achieved_num the marks toward it; steps already
+//     reached come after the open ones.
+//
+// Main missions about what u owns (unique cards, style levels, member fan
 // levels) take their progress from u's data; the rest from the recorded
-// progress. Daily and weekly progress is not reset yet: nothing counts
-// those conditions so far.
+// progress. Daily and weekly progress is not reset yet.
 func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, error) {
 	progress, err := s.users.Missions(u.ID)
 	if err != nil {
@@ -49,41 +56,31 @@ func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, 
 		return dto.MissionGetListResponse{}, err
 	}
 	now := time.Now()
+	achievedOf := func(m *gamedata.MissionsRecord) int64 {
+		achieved := progress[m.ID].AchievedNum
+		if v, ok := owned.of(m); ok {
+			achieved = v
+		}
+		return min(achieved, m.MissionConditionNum)
+	}
 	groups := make([]dto.MissionGroupInfo, 0, len(missionTabs))
 	for _, t := range missionTabs {
 		g := dto.MissionGroupInfo{MissionType: t, MissionList: []dto.MissionInfo{}, AchieveRewardList: []dto.MissionAchieveRewardInfo{}}
-		if start, end, ok := missionPeriod(t, now); ok {
-			g.StartDate, g.EndDate = &start, &end
-		}
 		var marks int64
 		for _, m := range s.store.MissionsOfType(int(t)) {
-			if m.OpenType != 0 || now.Before(m.StartTime) || !now.Before(m.EndTime) {
-				continue // later chain steps are reached from their first
-			}
-			for m.NextMissionsID != 0 && progress[m.ID].Received {
-				for _, r := range s.store.MissionRewards[m.ID] {
-					if r.RewardCategory == int(enums.MissionRewardTypeMarks) {
-						marks += r.RewardNum
-					}
-				}
-				next, ok := s.store.Missions.Get(m.NextMissionsID)
-				if !ok {
-					break
-				}
-				m = next
-			}
-			achieved := progress[m.ID].AchievedNum
-			if v, ok := owned.of(m); ok {
-				achieved = v
-			}
-			achieved = min(achieved, m.MissionConditionNum)
-			if progress[m.ID].Received {
-				for _, r := range s.store.MissionRewards[m.ID] {
-					if r.RewardCategory == int(enums.MissionRewardTypeMarks) {
-						marks += r.RewardNum
-					}
-				}
+			if now.Before(m.StartTime) || !now.Before(m.EndTime) {
 				continue
+			}
+			achieved := achievedOf(m)
+			if achieved >= m.MissionConditionNum {
+				for _, r := range s.store.MissionRewards[m.ID] {
+					if r.RewardCategory == int(enums.MissionRewardTypeMarks) {
+						marks += r.RewardNum
+					}
+				}
+			}
+			if m.OpenType != 0 && !s.previousAchieved(m, achievedOf) {
+				continue // a later chain step, shown once the one before is achieved
 			}
 			g.MissionList = append(g.MissionList, dto.MissionInfo{
 				MissionID:            m.ID,
@@ -96,10 +93,13 @@ func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, 
 				RewardList:           s.missionRewards(m.ID),
 			})
 		}
+		var open, reached []dto.MissionAchieveRewardInfo
+		var prev int64
 		for _, r := range s.store.MissionAchieveRewards[int(t)] {
-			g.AchieveRewardList = append(g.AchieveRewardList, dto.MissionAchieveRewardInfo{
-				AchievedNum: min(marks, r.AchieveMarkNum),
-				TargetNum:   r.AchieveMarkNum,
+			target := r.AchieveMarkNum - prev
+			info := dto.MissionAchieveRewardInfo{
+				AchievedNum: min(max(marks-prev, 0), target),
+				TargetNum:   target,
 				IsAchieved:  marks >= r.AchieveMarkNum,
 				RewardList: []dto.MissionRewardInfo{{
 					RewardType: enums.MissionRewardTypeItems,
@@ -107,8 +107,15 @@ func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, 
 					ItemID:     r.ItemsID,
 					RewardNum:  r.RewardNum,
 				}},
-			})
+			}
+			if info.IsAchieved {
+				reached = append(reached, info)
+			} else {
+				open = append(open, info)
+			}
+			prev = r.AchieveMarkNum
 		}
+		g.AchieveRewardList = append(append(g.AchieveRewardList, open...), reached...)
 		groups = append(groups, g)
 	}
 	return dto.MissionGetListResponse{
@@ -117,6 +124,17 @@ func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, 
 			RhythmGameStar: state.StarTotalCount,
 		},
 	}, nil
+}
+
+// previousAchieved reports whether the chain step before m (the mission
+// whose next_missions_id is m) is achieved.
+func (s *MissionService) previousAchieved(m *gamedata.MissionsRecord, achievedOf func(*gamedata.MissionsRecord) int64) bool {
+	for _, p := range s.store.MissionsOfType(m.MissionType) {
+		if p.NextMissionsID == m.ID {
+			return achievedOf(p) >= p.MissionConditionNum
+		}
+	}
+	return false
 }
 
 func (s *MissionService) missionRewards(missionID int) []dto.MissionRewardInfo {
@@ -131,22 +149,6 @@ func (s *MissionService) missionRewards(missionID int) []dto.MissionRewardInfo {
 		})
 	}
 	return out
-}
-
-// missionPeriod is the period the daily or weekly missions running at now
-// cover: the game day (from 04:00 JST), or the week from Monday 04:00 JST.
-// Other tabs have none.
-func missionPeriod(t enums.MissionType, now time.Time) (start, end time.Time, ok bool) {
-	_, next := gameDay(now)
-	switch t {
-	case enums.MissionTypeDaily:
-		return next.AddDate(0, 0, -1), next.Add(-time.Second), true
-	case enums.MissionTypeWeekly:
-		start = next.AddDate(0, 0, -1)
-		start = start.AddDate(0, 0, -((int(start.Weekday()) + 6) % 7))
-		return start, start.AddDate(0, 0, 7).Add(-time.Second), true
-	}
-	return time.Time{}, time.Time{}, false
 }
 
 // ownedMissionProgress is what u owns, per character, for the main
