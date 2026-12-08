@@ -36,6 +36,12 @@ func NewSessionService(store *gamedata.Store, users userdata.Store) *SessionServ
 }
 
 // Lookup returns the user with this device id, or nil if there is none.
+// PresentCount is how many presents u can still receive (the
+// presentbox_count header).
+func (s *SessionService) PresentCount(u *userdata.User) (int, error) {
+	return s.users.PresentCount(u.ID)
+}
+
 func (s *SessionService) Lookup(deviceID string) (*userdata.User, error) {
 	if deviceID == "" {
 		return nil, nil

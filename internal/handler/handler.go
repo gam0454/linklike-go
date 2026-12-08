@@ -30,6 +30,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerCollection(mux, store, users)
 	registerFollow(mux, store, users)
 	registerHome(mux, store, users, profiles)
+	registerPresentBox(mux, store, users)
 	registerProfile(mux, profiles)
 	registerRegister(mux, sessions, users)
 	registerRhythmGame(mux, store, users, fan)

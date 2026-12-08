@@ -1,0 +1,14 @@
+package handler
+
+import (
+	"net/http"
+
+	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/service"
+	"link-like-lovelive/internal/userdata"
+)
+
+func registerPresentBox(mux *http.ServeMux, store *gamedata.Store, users userdata.Store) {
+	s := service.NewPresentBoxService(store, users)
+	mux.HandleFunc("POST /v1/present_box/get_list", postAs(userRequired, s.GetList))
+}

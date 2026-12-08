@@ -197,6 +197,21 @@ var migrations = []string{
 	// Rhythm game skill levels of owned cards (center skill, skill).
 	`ALTER TABLE user_cards ADD COLUMN center_skill_level INTEGER NOT NULL DEFAULT 1;
 	ALTER TABLE user_cards ADD COLUMN rhythm_game_skill_level INTEGER NOT NULL DEFAULT 1;`,
+	`CREATE TABLE user_presents (
+		id                 TEXT    PRIMARY KEY,
+		user_id            INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		item_type          INTEGER NOT NULL,
+		item_id            INTEGER NOT NULL,
+		num                INTEGER NOT NULL,
+		comment            TEXT    NOT NULL,
+		created_at         INTEGER NOT NULL,
+		receipt_limit_time INTEGER,
+		received_at        INTEGER,
+		life_time_type     INTEGER NOT NULL DEFAULT 0,
+		life_time_days     INTEGER,
+		life_time_date     INTEGER
+	);
+	CREATE INDEX user_presents_user ON user_presents (user_id, received_at, created_at);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1222,4 +1237,70 @@ func (s *SQLiteStore) SetDeckCards(userID int64, decks []Deck) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// presentOpen is the condition of a present still in the box at now (ms).
+const presentOpen = `received_at IS NULL AND (receipt_limit_time IS NULL OR receipt_limit_time > ?)`
+
+func (s *SQLiteStore) AddPresent(userID int64, p *Present) error {
+	created := p.CreatedAt
+	if created.IsZero() {
+		created = time.Now()
+	}
+	_, err := s.db.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+		receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(created),
+		nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate))
+	return err
+}
+
+func (s *SQLiteStore) PresentCount(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM user_presents WHERE user_id = ? AND `+presentOpen, userID, ms(time.Now())).Scan(&n)
+	return n, err
+}
+
+func (s *SQLiteStore) Presents(userID int64, offset, limit int) ([]Present, error) {
+	rows, err := s.db.Query(`SELECT id, item_type, item_id, num, comment, created_at, receipt_limit_time,
+		life_time_type, life_time_days, life_time_date
+		FROM user_presents WHERE user_id = ? AND `+presentOpen+`
+		ORDER BY created_at DESC, id LIMIT ? OFFSET ?`, userID, ms(time.Now()), limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Present{}
+	for rows.Next() {
+		var p Present
+		var created int64
+		var limitAt, lifeDate, lifeDays sql.NullInt64
+		if err := rows.Scan(&p.ID, &p.ItemType, &p.ItemID, &p.Num, &p.Comment, &created, &limitAt,
+			&p.LifeTimeType, &lifeDays, &lifeDate); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = fromMS(created)
+		p.ReceiptLimitTime = fromNullMS(limitAt)
+		p.LifeTimeDate = fromNullMS(lifeDate)
+		if lifeDays.Valid {
+			d := int(lifeDays.Int64)
+			p.LifeTimeDays = &d
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func nullMS(t *time.Time) any {
+	if t == nil {
+		return nil
+	}
+	return ms(*t)
+}
+
+func fromNullMS(v sql.NullInt64) *time.Time {
+	if !v.Valid {
+		return nil
+	}
+	t := fromMS(v.Int64)
+	return &t
 }

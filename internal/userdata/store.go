@@ -178,6 +178,22 @@ type Item struct {
 	LimitDateTime *time.Time
 }
 
+// Present is an item waiting in the player's present box. LifeTimeType is
+// enums.LifeTimeType: how long the item lasts once received (LifeTimeDays,
+// or until LifeTimeDate).
+type Present struct {
+	ID               string
+	ItemType         int
+	ItemID           int
+	Num              int
+	Comment          string
+	CreatedAt        time.Time  // zero = now
+	ReceiptLimitTime *time.Time // must be received before; nil = no limit
+	LifeTimeType     int
+	LifeTimeDays     *int
+	LifeTimeDate     *time.Time
+}
+
 // Mission is the player's progress on one mission (missions.tsv id).
 type Mission struct {
 	MissionID   int
@@ -343,6 +359,14 @@ type Store interface {
 	// AddChapterPoint adds point to the user's points in one category of a
 	// chapter (the caller applies the category's limit).
 	AddChapterPoint(userID int64, chapterID, categoryID int, point int64) error
+
+	// AddPresent puts p in the user's present box.
+	AddPresent(userID int64, p *Present) error
+	// PresentCount is how many presents the user can still receive.
+	PresentCount(userID int64) (int, error)
+	// Presents returns the presents the user can still receive, newest
+	// first, skipping offset and returning at most limit.
+	Presents(userID int64, offset, limit int) ([]Present, error)
 
 	// ReceiveMission marks the user's reward of missionID as taken and
 	// grants items (as AddItem), in one transaction. ErrNotEnough if it was
