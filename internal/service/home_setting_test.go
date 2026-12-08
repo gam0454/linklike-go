@@ -23,7 +23,7 @@ func TestNotifyWallpaperSetting(t *testing.T) {
 	for id, cond := range map[int]int{900301: 120, 900302: 121, 900303: 122} {
 		store.Missions.Put(id, &gamedata.MissionsRecord{ID: id, MissionType: 93, MissionConditionType: cond, MissionConditionNum: 1})
 	}
-	s := NewHomeSettingService(store, users)
+	s := NewHomeSettingService(store, users, nil)
 	clock := func(disp bool, typ int) string {
 		if disp {
 			return `{"_IsDispOn": true, "_TypeId": ` + string(rune('0'+typ)) + `, "_CollorId": 0}`

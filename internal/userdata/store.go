@@ -204,6 +204,12 @@ type LiveResult struct {
 	Items         []Item
 }
 
+// IconFrame is an owned profile icon frame (iconframe.tsv id).
+type IconFrame struct {
+	FrameID  int
+	PickupAt time.Time
+}
+
 // NewUser is everything a freshly created account starts with.
 type NewUser struct {
 	User  User // ID, CreatedAt and LastLoginAt are filled in by CreateUser
@@ -285,6 +291,12 @@ type Store interface {
 	// Missions returns the user's mission progress by mission id; missions
 	// without progress are absent.
 	Missions(userID int64) (map[int]Mission, error)
+
+	// IconFrames returns the user's profile icon frames, oldest first.
+	IconFrames(userID int64) ([]IconFrame, error)
+	// AddIconFrame gives the user a frame (iconframe.tsv id); owning it
+	// already is not an error and keeps the first pickup time.
+	AddIconFrame(userID int64, frameID int) error
 
 	// MissionBanners returns the mission types (enums.MissionType) whose
 	// beginner mission banner reward the user has received.

@@ -171,6 +171,12 @@ var migrations = []string{
 		mission_type INTEGER NOT NULL,
 		PRIMARY KEY (user_id, mission_type)
 	);`,
+	`CREATE TABLE user_icon_frames (
+		user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		frame_id   INTEGER NOT NULL,
+		pickup_at  INTEGER NOT NULL,
+		PRIMARY KEY (user_id, frame_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -765,6 +771,32 @@ func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
 		out[m.MissionID] = m
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) IconFrames(userID int64) ([]IconFrame, error) {
+	rows, err := s.db.Query(`SELECT frame_id, pickup_at FROM user_icon_frames
+		WHERE user_id = ? ORDER BY pickup_at, frame_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []IconFrame
+	for rows.Next() {
+		var f IconFrame
+		var at int64
+		if err := rows.Scan(&f.FrameID, &at); err != nil {
+			return nil, err
+		}
+		f.PickupAt = fromMS(at)
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddIconFrame(userID int64, frameID int) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO user_icon_frames (user_id, frame_id, pickup_at) VALUES (?, ?, ?)`,
+		userID, frameID, ms(time.Now()))
+	return err
 }
 
 func (s *SQLiteStore) MissionBanners(userID int64) (map[int]bool, error) {

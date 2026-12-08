@@ -2,6 +2,8 @@ package service
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -13,12 +15,52 @@ import (
 // settings. The settings themselves live on the device; the server only
 // counts the beginner missions they complete.
 type HomeSettingService struct {
-	store *gamedata.Store
-	users userdata.Store
+	store    *gamedata.Store
+	users    userdata.Store
+	profiles *ProfileService
 }
 
-func NewHomeSettingService(store *gamedata.Store, users userdata.Store) *HomeSettingService {
-	return &HomeSettingService{store: store, users: users}
+func NewHomeSettingService(store *gamedata.Store, users userdata.Store, profiles *ProfileService) *HomeSettingService {
+	return &HomeSettingService{store: store, users: users, profiles: profiles}
+}
+
+// GetCustomSetting lists what the player owns for customizing the home
+// screen and profile: sticker ids, card ids (card_datas) and icon frames,
+// with the player's profile.
+func (s *HomeSettingService) GetCustomSetting(u *userdata.User) (dto.HomeGetCustomSettingResponse, error) {
+	stickers, err := s.users.Stickers(u.ID)
+	if err != nil {
+		return dto.HomeGetCustomSettingResponse{}, err
+	}
+	cards, err := s.users.Cards(u.ID)
+	if err != nil {
+		return dto.HomeGetCustomSettingResponse{}, err
+	}
+	frames, err := s.users.IconFrames(u.ID)
+	if err != nil {
+		return dto.HomeGetCustomSettingResponse{}, err
+	}
+	info, err := s.profiles.profileInfo(u)
+	if err != nil {
+		return dto.HomeGetCustomSettingResponse{}, err
+	}
+	resp := dto.HomeGetCustomSettingResponse{
+		StickerInfoList:  slices.Sorted(maps.Keys(stickers)),
+		UserCardDataList: make([]int, 0, len(cards)),
+		UserIconFrame:    make([]dto.UserIconFrame, 0, len(frames)),
+		ProfileInfo:      info,
+	}
+	if resp.StickerInfoList == nil {
+		resp.StickerInfoList = []int{}
+	}
+	for _, c := range cards {
+		resp.UserCardDataList = append(resp.UserCardDataList, c.CardDatasID)
+	}
+	slices.Sort(resp.UserCardDataList)
+	for _, f := range frames {
+		resp.UserIconFrame = append(resp.UserIconFrame, dto.UserIconFrame{FrameID: int64(f.FrameID), PickupTime: f.PickupAt})
+	}
+	return resp, nil
 }
 
 // clockSetting is the part of the client's clock setting JSON the server reads.
