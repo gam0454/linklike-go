@@ -170,3 +170,11 @@ type MemberFanLevelRanking struct {
 	ProfileIconPartsInfo string `json:"profile_icon_parts_info"`
 	MemberFanLevel       int64  `json:"member_fan_level"`
 }
+
+type ProfileSetNameRequest struct {
+	Name string `json:"name"`
+}
+
+type ProfileSetNameResponse struct {
+	Result bool `json:"result"`
+}

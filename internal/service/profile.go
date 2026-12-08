@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -317,4 +318,18 @@ func (s *ProfileService) saveMyDesign(u *userdata.User, t enums.MyDesignType, id
 		return fmt.Errorf("player %s has no design %q of type %d: %w", u.PlayerID, id, t, ErrBadRequest)
 	}
 	return err
+}
+
+// SetName renames u. The client checks the length and wording; the server
+// only refuses an empty name.
+func (s *ProfileService) SetName(u *userdata.User, req *dto.ProfileSetNameRequest) (dto.ProfileSetNameResponse, error) {
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return dto.ProfileSetNameResponse{}, fmt.Errorf("empty name: %w", ErrBadRequest)
+	}
+	u.Name = name
+	if err := s.users.UpdateUser(u); err != nil {
+		return dto.ProfileSetNameResponse{}, err
+	}
+	return dto.ProfileSetNameResponse{Result: true}, nil
 }
