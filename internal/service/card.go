@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strconv"
 	"time"
 
@@ -67,6 +68,7 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 	if r, ok := store.CardRarities.Get(card.Rarity); ok {
 		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
 	}
+	next, requiredFanLv := store.NextEvolution(card)
 
 	// carddatas.tsv: special_appeal_series_id (type 1), skill_series_id
 	// (type 2) and, from SR up, the ability series in the column the record
@@ -106,8 +108,8 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 			MusicMasteryBonusList: []dto.MusicMasteryBonus{},
 			SeasonFanLevel:        int64(fan.SeasonLevel),
 		},
-		IsEvolvePossible: true,
-		IsEvolveMax:      false,
+		IsEvolvePossible: next != nil && fan.MemberLevel >= requiredFanLv,
+		IsEvolveMax:      next == nil,
 		MemberFanLevel:   int64(fan.MemberLevel),
 		IsLimitBreak:     owned.LimitBreakTimes < cardMaxLimitBreakTimes,
 		IsStyleLevelUp:   false,
@@ -229,6 +231,51 @@ func (s *CardService) RhythmGameSkillLevelUp(u *userdata.User, req *dto.RhythmGa
 		return dto.RhythmGameSkillLevelUpResponse{}, err
 	}
 	return dto.RhythmGameSkillLevelUpResponse{Result: true}, nil
+}
+
+// Evolution turns a card into its series' next stage (特訓), spending the
+// items cardevolutionmaterials.tsv lists for that stage; stages 3 and 4
+// need a member fan level with the character. The card keeps its id,
+// levels and limit breaks, and stays in its decks and friend card slots.
+// It grants the stage's fan points and counts for the evolution missions.
+func (s *CardService) Evolution(u *userdata.User, req *dto.EvolutionRequest) (dto.EvolutionResponse, error) {
+	owned, card, err := s.ownedCard(u, req.DCardDatasID)
+	if err != nil {
+		return dto.EvolutionResponse{}, err
+	}
+	next, requiredFanLv := s.store.NextEvolution(card)
+	if next == nil {
+		return dto.EvolutionResponse{}, fmt.Errorf("card %d has no next stage: %w", card.ID, ErrBadRequest)
+	}
+	if requiredFanLv > 0 {
+		fans, _, err := s.fan.Levels(u)
+		if err != nil {
+			return dto.EvolutionResponse{}, err
+		}
+		if lv := fanOf(fans, card.CharactersID).MemberLevel; lv < requiredFanLv {
+			return dto.EvolutionResponse{}, fmt.Errorf("card %d: member fan level %d < %d: %w", card.ID, lv, requiredFanLv, ErrBadRequest)
+		}
+	}
+	mat, ok := s.store.CardEvolutionMaterials.Get(next.ID)
+	if !ok {
+		return dto.EvolutionResponse{}, fmt.Errorf("card %d: no evolution materials: %w", next.ID, ErrBadRequest)
+	}
+	err = s.users.EvolveCard(u.ID, owned.CardDatasID, next.ID, mat.Costs())
+	if errors.Is(err, userdata.ErrNotEnough) {
+		return dto.EvolutionResponse{}, fmt.Errorf("card %d: %v: %w", card.ID, err, ErrBadRequest)
+	}
+	if err != nil {
+		return dto.EvolutionResponse{}, err
+	}
+	if pt := s.store.EvolutionFanPoint(next); pt > 0 && slices.Contains(s.fan.Characters(), next.CharactersID) {
+		if err := s.fan.AddPoint(u, next.CharactersID, enums.FanlevelPointEarnTypeEvolution, pt, next.Name); err != nil {
+			return dto.EvolutionResponse{}, err
+		}
+	}
+	if err := countMission(s.store, s.users, u, enums.MissionConditionTotalEvolution); err != nil {
+		return dto.EvolutionResponse{}, err
+	}
+	return dto.EvolutionResponse{Result: true}, nil
 }
 
 // ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does

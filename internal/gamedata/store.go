@@ -12,31 +12,32 @@ import (
 // Store replaces the Java *Factory classes and their static maps. It is loaded
 // once at startup and then only read, so it is safe for concurrent use.
 type Store struct {
-	AdvDatas              *OrderedMap[int, *AdvDatasRecord]
-	AdvSeries             *OrderedMap[int, *AdvSeriesRecord]
-	CardDatas             *OrderedMap[int, *CardDatasRecord]
-	CardSeries            *OrderedMap[int, *CardSeriesRecord]
-	StyleMovies           map[int][]*StyleMoviesRecord // by card series id
-	StyleVoices           map[int][]*StyleVoicesRecord // by card series id
-	Characters            *OrderedMap[int, *CharactersRecord]
-	Comics                *OrderedMap[int, *ComicsRecord]
-	Musics                *OrderedMap[int, *MusicsRecord]
-	Seasons               *OrderedMap[int, *SeasonsRecord]
-	CardRarities          *OrderedMap[int, *CardRaritiesRecord]
-	Items                 *OrderedMap[int, *ItemsRecord]
-	Missions              *OrderedMap[int, *MissionsRecord]
-	MissionRewards        map[int][]MissionRewardsRecord        // by missions id, in id order
-	MissionAchieveRewards map[int][]MissionAchieveRewardsRecord // by mission type, in sort order
-	CommonMissions        []CommonMissionsRecord                // in order id order
-	MusicScoreRewardDatas *OrderedMap[int, *MusicScoreRewardDatasRecord]
-	musicScoreRewards     map[[2]int]*MusicScoreRewardsRecord // by {series, type}
-	MusicLevels           []MusicLevelsRecord                 // by TotalExp
-	Tutorials             []TutorialsRecord                   // file order
-	Chapters              *OrderedMap[int, *ChaptersRecord]
-	ChapterCategories     []ChapterMissionCategorysRecord // by CategoryID
-	ChapterRanks          []ChapterRanksRecord            // by RequirePoint
-	cardLevels            map[[2]int]*CardLevelsRecord    // by {level table, level}
-	skillLvUpCosts        map[[2]int]map[int]int64        // by {item series, from level}: item id to count
+	AdvDatas               *OrderedMap[int, *AdvDatasRecord]
+	AdvSeries              *OrderedMap[int, *AdvSeriesRecord]
+	CardDatas              *OrderedMap[int, *CardDatasRecord]
+	CardSeries             *OrderedMap[int, *CardSeriesRecord]
+	StyleMovies            map[int][]*StyleMoviesRecord // by card series id
+	StyleVoices            map[int][]*StyleVoicesRecord // by card series id
+	Characters             *OrderedMap[int, *CharactersRecord]
+	Comics                 *OrderedMap[int, *ComicsRecord]
+	Musics                 *OrderedMap[int, *MusicsRecord]
+	Seasons                *OrderedMap[int, *SeasonsRecord]
+	CardRarities           *OrderedMap[int, *CardRaritiesRecord]
+	Items                  *OrderedMap[int, *ItemsRecord]
+	Missions               *OrderedMap[int, *MissionsRecord]
+	MissionRewards         map[int][]MissionRewardsRecord        // by missions id, in id order
+	MissionAchieveRewards  map[int][]MissionAchieveRewardsRecord // by mission type, in sort order
+	CommonMissions         []CommonMissionsRecord                // in order id order
+	MusicScoreRewardDatas  *OrderedMap[int, *MusicScoreRewardDatasRecord]
+	musicScoreRewards      map[[2]int]*MusicScoreRewardsRecord // by {series, type}
+	MusicLevels            []MusicLevelsRecord                 // by TotalExp
+	Tutorials              []TutorialsRecord                   // file order
+	Chapters               *OrderedMap[int, *ChaptersRecord]
+	ChapterCategories      []ChapterMissionCategorysRecord                 // by CategoryID
+	ChapterRanks           []ChapterRanksRecord                            // by RequirePoint
+	cardLevels             map[[2]int]*CardLevelsRecord                    // by {level table, level}
+	skillLvUpCosts         map[[2]int]map[int]int64                        // by {item series, from level}: item id to count
+	CardEvolutionMaterials *OrderedMap[int, *CardEvolutionMaterialsRecord] // by evolved card id
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -203,6 +204,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	s.SetSkillLvUpCosts(lvUpItems, lvUpDetails)
+	if s.CardEvolutionMaterials, err = loadOrdered(masterDir, "cardevolutionmaterials.tsv", func(r *CardEvolutionMaterialsRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
 	if s.Items, err = loadOrdered(masterDir, "items.tsv", func(r *ItemsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
@@ -336,6 +340,56 @@ func (s *Store) IsMemberCard(c *CardDatasRecord) bool {
 	return ok && ch.IsExistFanLv == enums.IsExistFanLvTrue
 }
 
+// NextEvolution is the card series stage after card c, and how many
+// member fan levels with c's character it needs (0: none); nil when c is
+// the last stage.
+func (s *Store) NextEvolution(c *CardDatasRecord) (*CardDatasRecord, int) {
+	if s.CardSeries == nil {
+		return nil, 0
+	}
+	se, ok := s.CardSeries.Get(c.CardSeriesID)
+	if !ok {
+		return nil, 0
+	}
+	stages := [...]int{se.Evolution0ID, se.Evolution1ID, se.Evolution2ID, se.Evolution3ID, se.Evolution4ID}
+	required := [...]int{0, 0, 0, se.Evolution3RequiredFanLv, se.Evolution4RequiredFanLv}
+	for i := range stages {
+		if stages[i] != c.ID {
+			continue
+		}
+		for j := i + 1; j < len(stages); j++ {
+			if next := s.CardData(stages[j]); stages[j] != 0 && next != nil {
+				return next, required[j]
+			}
+		}
+		return nil, 0
+	}
+	return nil, 0
+}
+
+// EvolutionFanPoint is the fan points the evolution into stage c grants
+// (cardseries.tsv evolutionN_fan_lv_pt).
+func (s *Store) EvolutionFanPoint(c *CardDatasRecord) int64 {
+	if s.CardSeries == nil {
+		return 0
+	}
+	se, ok := s.CardSeries.Get(c.CardSeriesID)
+	if !ok {
+		return 0
+	}
+	switch c.ID {
+	case se.Evolution1ID:
+		return int64(se.Evolution1FanLvPt)
+	case se.Evolution2ID:
+		return int64(se.Evolution2FanLvPt)
+	case se.Evolution3ID:
+		return int64(se.Evolution3FanLvPt)
+	case se.Evolution4ID:
+		return int64(se.Evolution4FanLvPt)
+	}
+	return 0
+}
+
 // BaseCards returns, for every card series (cardseries.tsv order), the card
 // a player gets when obtaining it: its first evolution stage that exists in
 // carddatas.tsv. LR/DR series have no stage 0 and start at stage 1; series
@@ -354,8 +408,6 @@ func (s *Store) BaseCards() []*CardDatasRecord {
 	return out
 }
 
-// cardLevelTable maps a card rarity to its cardlevels.tsv table: the m*
-// rarities level like their base rarity, BR like UR, LR like DR.
 // SetCardLevels sets the style level costs (cardlevels.tsv rows).
 func (s *Store) SetCardLevels(levels []CardLevelsRecord) {
 	s.cardLevels = make(map[[2]int]*CardLevelsRecord, len(levels))
@@ -397,6 +449,8 @@ func (s *Store) SkillLvUpCost(itemSeriesID, from, to int) (map[int]int64, bool) 
 	return total, true
 }
 
+// cardLevelTable maps a card rarity to its cardlevels.tsv table: the m*
+// rarities level like their base rarity, BR like UR, LR like DR.
 func cardLevelTable(rarity int) int {
 	switch rarity {
 	case 3, 93:

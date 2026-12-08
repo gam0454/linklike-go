@@ -100,3 +100,11 @@ type RhythmGameSkillLevelUpRequest struct {
 type RhythmGameSkillLevelUpResponse struct {
 	Result bool `json:"result"`
 }
+
+type EvolutionRequest struct {
+	DCardDatasID string `json:"d_card_datas_id"`
+}
+
+type EvolutionResponse struct {
+	Result bool `json:"result"`
+}

@@ -37,6 +37,7 @@ type MissionConditionType int
 const (
 	MissionConditionGetUniqueCardCount       MissionConditionType = 20
 	MissionConditionTotalStyleLevel          MissionConditionType = 30
+	MissionConditionTotalEvolution           MissionConditionType = 40
 	MissionConditionTotalSkillLevelUp        MissionConditionType = 41
 	MissionConditionMemberFanLevel           MissionConditionType = 60
 	MissionConditionUsingAutoOrganization    MissionConditionType = 113

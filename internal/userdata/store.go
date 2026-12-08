@@ -307,6 +307,11 @@ type Store interface {
 	// spending costs (item id to count) like SetStyleLevel, in one
 	// transaction. Errors as SetStyleLevel.
 	SetSkillLevel(userID int64, cardDatasID, skillType, from, to int, costs map[int]int64) error
+	// EvolveCard replaces the user's card `from` with its next stage `to`
+	// (in decks and friend cards too), spending costs like SetStyleLevel,
+	// in one transaction. ErrNotFound if the user lacks `from`;
+	// ErrNotEnough if they hold too few items or already own `to`.
+	EvolveCard(userID int64, from, to int, costs map[int]int64) error
 
 	// Missions returns the user's mission progress by mission id; missions
 	// without progress are absent.

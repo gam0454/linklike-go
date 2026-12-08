@@ -821,6 +821,39 @@ func (s *SQLiteStore) SetSkillLevel(userID int64, cardDatasID, skillType, from, 
 	return tx.Commit()
 }
 
+func (s *SQLiteStore) EvolveCard(userID int64, from, to int, costs map[int]int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM user_cards WHERE user_id = ? AND card_datas_id = ?`, userID, from).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if err := tx.QueryRow(`SELECT count(*) FROM user_cards WHERE user_id = ? AND card_datas_id = ?`, userID, to).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("card %d is already owned: %w", to, ErrNotEnough)
+	}
+	now := time.Now()
+	for _, itemID := range slices.Sorted(maps.Keys(costs)) {
+		if err := spendItem(tx, userID, itemID, costs[itemID], now); err != nil {
+			return err
+		}
+	}
+	for _, table := range []string{"user_cards", "user_deck_cards", "user_friend_cards"} {
+		if _, err := tx.Exec(`UPDATE `+table+` SET card_datas_id = ? WHERE user_id = ? AND card_datas_id = ?`, to, userID, from); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // spendItem takes n of itemID from the user's unexpired stacks, nearest
 // deadline first (stacks without one last); ErrNotEnough if they hold less.
 func spendItem(tx *sql.Tx, userID int64, itemID int, n int64, now time.Time) error {

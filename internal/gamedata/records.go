@@ -514,3 +514,29 @@ type RhythmGameSkillLvUpItemDetailsRecord struct {
 	CostItemsID        int
 	CostNum            int64
 }
+
+// CardEvolutionMaterialsRecord is cardevolutionmaterials.tsv: the items an
+// evolution into card ID (carddatas id of the new stage) costs.
+type CardEvolutionMaterialsRecord struct {
+	ID           int
+	CostItemsID1 int
+	CostNum1     int64
+	CostItemsID2 int
+	CostNum2     int64
+	CostItemsID3 int
+	CostNum3     int64
+}
+
+// Costs is the record's items, item id to count.
+func (r *CardEvolutionMaterialsRecord) Costs() map[int]int64 {
+	out := map[int]int64{}
+	for _, c := range [...]struct {
+		id  int
+		num int64
+	}{{r.CostItemsID1, r.CostNum1}, {r.CostItemsID2, r.CostNum2}, {r.CostItemsID3, r.CostNum3}} {
+		if c.id != 0 && c.num > 0 {
+			out[c.id] += c.num
+		}
+	}
+	return out
+}
