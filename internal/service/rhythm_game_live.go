@@ -296,3 +296,10 @@ func deref[T any](p *T) T {
 	}
 	return *p
 }
+
+// SetRetire abandons the live in progress: nothing is recorded (no scores,
+// mastery, missions or rewards) and set_finish can no longer end it.
+// Retiring with no live in progress is not an error.
+func (s *RhythmGameService) SetRetire(u *userdata.User) (dto.Empty, error) {
+	return dto.Empty{}, s.users.EndLive(u.ID)
+}
