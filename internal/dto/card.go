@@ -81,3 +81,12 @@ type CheckStyleLevelUpResponse struct {
 	SelectableMaxLevel int64 `json:"selectable_max_level"`
 	StylePoint         int64 `json:"style_point"`
 }
+
+type StyleLevelUpRequest struct {
+	DCardDatasID string `json:"d_card_datas_id"`
+	StyleLevel   int64  `json:"style_level"`
+}
+
+type StyleLevelUpResponse struct {
+	Result bool `json:"result"`
+}

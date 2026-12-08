@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"strconv"
@@ -153,6 +154,41 @@ func (s *CardService) CheckStyleLevelUp(u *userdata.User, req *dto.CheckStyleLev
 		SelectableMaxLevel: int64(selectable),
 		StylePoint:         points,
 	}, nil
+}
+
+// StyleLevelUp raises a card's style level to style_level, spending the
+// Style Pt. it costs (cardlevels.tsv). The level must be above the current
+// one and within the card's max style level; the levels gained count for
+// the style level missions.
+func (s *CardService) StyleLevelUp(u *userdata.User, req *dto.StyleLevelUpRequest) (dto.StyleLevelUpResponse, error) {
+	owned, card, err := s.ownedCard(u, req.DCardDatasID)
+	if err != nil {
+		return dto.StyleLevelUpResponse{}, err
+	}
+	maxStyle := 30
+	if r, ok := s.store.CardRarities.Get(card.Rarity); ok {
+		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
+	}
+	cur, to := owned.StyleLevel, req.StyleLevel
+	if to <= int64(cur) || to > int64(maxStyle) {
+		return dto.StyleLevelUpResponse{}, fmt.Errorf("card %q: style level %d -> %d (max %d): %w", req.DCardDatasID, cur, to, maxStyle, ErrBadRequest)
+	}
+	spent, okCur := s.store.StyleLevelTotalExp(card.Rarity, cur)
+	total, okTo := s.store.StyleLevelTotalExp(card.Rarity, int(to))
+	if !okCur || !okTo {
+		return dto.StyleLevelUpResponse{}, fmt.Errorf("card %q: no style level cost for rarity %d: %w", req.DCardDatasID, card.Rarity, ErrBadRequest)
+	}
+	err = s.users.SetStyleLevel(u.ID, owned.CardDatasID, cur, int(to), stylePointItemID, total-spent)
+	if errors.Is(err, userdata.ErrNotEnough) {
+		return dto.StyleLevelUpResponse{}, fmt.Errorf("card %q: %v: %w", req.DCardDatasID, err, ErrBadRequest)
+	}
+	if err != nil {
+		return dto.StyleLevelUpResponse{}, err
+	}
+	if err := addMissionProgress(s.store, s.users, u, enums.MissionConditionTotalStyleLevel, to-int64(cur)); err != nil {
+		return dto.StyleLevelUpResponse{}, err
+	}
+	return dto.StyleLevelUpResponse{Result: true}, nil
 }
 
 // ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does

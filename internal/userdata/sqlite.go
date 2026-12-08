@@ -749,6 +749,78 @@ func (s *SQLiteStore) AddItem(userID int64, it *Item) error {
 	return addItem(s.db, userID, it)
 }
 
+func (s *SQLiteStore) SetStyleLevel(userID int64, cardDatasID, from, to, itemID int, cost int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var level int
+	err = tx.QueryRow(`SELECT style_level FROM user_cards WHERE user_id = ? AND card_datas_id = ?`, userID, cardDatasID).Scan(&level)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if level != from {
+		return fmt.Errorf("style level is %d, not %d: %w", level, from, ErrNotEnough)
+	}
+	if err := spendItem(tx, userID, itemID, cost, time.Now()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE user_cards SET style_level = ? WHERE user_id = ? AND card_datas_id = ?`, to, userID, cardDatasID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// spendItem takes n of itemID from the user's unexpired stacks, nearest
+// deadline first (stacks without one last); ErrNotEnough if they hold less.
+func spendItem(tx *sql.Tx, userID int64, itemID int, n int64, now time.Time) error {
+	if n <= 0 {
+		return nil
+	}
+	rows, err := tx.Query(`SELECT id, item_num FROM user_items
+		WHERE user_id = ? AND item_id = ? AND item_num > 0 AND (limit_date_time IS NULL OR limit_date_time > ?)
+		ORDER BY limit_date_time IS NULL, limit_date_time, created_at, id`, userID, itemID, ms(now))
+	if err != nil {
+		return err
+	}
+	type stack struct {
+		id  string
+		num int64
+	}
+	var stacks []stack
+	for rows.Next() {
+		var st stack
+		if err := rows.Scan(&st.id, &st.num); err != nil {
+			rows.Close()
+			return err
+		}
+		stacks = append(stacks, st)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	left := n
+	for _, st := range stacks {
+		if left == 0 {
+			break
+		}
+		take := min(st.num, left)
+		if _, err := tx.Exec(`UPDATE user_items SET item_num = item_num - ? WHERE id = ?`, take, st.id); err != nil {
+			return err
+		}
+		left -= take
+	}
+	if left > 0 {
+		return fmt.Errorf("item %d: need %d, have %d: %w", itemID, n, n-left, ErrNotEnough)
+	}
+	return nil
+}
+
 // execer is *sql.DB or *sql.Tx.
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)

@@ -192,10 +192,7 @@ func Load(masterDir, dbPath string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.cardLevels = make(map[[2]int]*CardLevelsRecord, len(levels))
-	for i := range levels {
-		s.cardLevels[[2]int{levels[i].Rarity, levels[i].Level}] = &levels[i]
-	}
+	s.SetCardLevels(levels)
 	if s.Items, err = loadOrdered(masterDir, "items.tsv", func(r *ItemsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
@@ -349,6 +346,14 @@ func (s *Store) BaseCards() []*CardDatasRecord {
 
 // cardLevelTable maps a card rarity to its cardlevels.tsv table: the m*
 // rarities level like their base rarity, BR like UR, LR like DR.
+// SetCardLevels sets the style level costs (cardlevels.tsv rows).
+func (s *Store) SetCardLevels(levels []CardLevelsRecord) {
+	s.cardLevels = make(map[[2]int]*CardLevelsRecord, len(levels))
+	for i := range levels {
+		s.cardLevels[[2]int{levels[i].Rarity, levels[i].Level}] = &levels[i]
+	}
+}
+
 func cardLevelTable(rarity int) int {
 	switch rarity {
 	case 3, 93:

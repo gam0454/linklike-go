@@ -13,5 +13,6 @@ func registerCard(mux *http.ServeMux, store *gamedata.Store, users userdata.Stor
 	s := service.NewCardService(store, users, fan)
 	mux.HandleFunc("POST /v1/user/card/get_list", postAs(userRequired, s.GetList))
 	mux.HandleFunc("POST /v1/user/card/check_style_level_up", postAs(userRequired, s.CheckStyleLevelUp))
+	mux.HandleFunc("POST /v1/user/card/style_level_up", postAs(userRequired, s.StyleLevelUp))
 	mux.HandleFunc("POST /v1/user/deck/notify_auto_deck", noBodyAs(userRequired, s.NotifyAutoDeck))
 }

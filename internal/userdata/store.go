@@ -15,6 +15,10 @@ import (
 // ErrNotFound is returned when a user does not exist.
 var ErrNotFound = errors.New("userdata: not found")
 
+// ErrNotEnough is returned when the user lacks the items an action costs, or
+// the data changed since it was read.
+var ErrNotEnough = errors.New("userdata: not enough items")
+
 // User is one player account. A user is identified by the
 // x-device-specific-id header the client sends on every request.
 type User struct {
@@ -289,6 +293,12 @@ type Store interface {
 	// the user's existing stack of that item if there is one (it.ID is then
 	// unused); otherwise a stack with id it.ID is created.
 	AddItem(userID int64, it *Item) error
+	// SetStyleLevel raises the style level of the user's card cardDatasID
+	// from `from` to `to`, spending cost of itemID, in one transaction.
+	// Stacks with the nearest deadline are spent first; expired ones are
+	// not spent. ErrNotEnough if the user holds less, or the card's style
+	// level is no longer `from`; ErrNotFound if the user lacks the card.
+	SetStyleLevel(userID int64, cardDatasID, from, to, itemID int, cost int64) error
 
 	// Missions returns the user's mission progress by mission id; missions
 	// without progress are absent.

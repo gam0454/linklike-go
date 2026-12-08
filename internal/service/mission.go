@@ -259,6 +259,12 @@ func (s *MissionService) GetBeginnerList(u *userdata.User) (dto.BeginnerMissionG
 // countMission adds one to u's progress on every mission with condition
 // cond. Missions already reached stay as they are.
 func countMission(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType) error {
+	return addMissionProgress(store, users, u, cond, 1)
+}
+
+// addMissionProgress adds delta to u's progress on every mission with
+// condition cond. Missions already reached stay as they are.
+func addMissionProgress(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType, delta int64) error {
 	progress, err := users.Missions(u.ID)
 	if err != nil {
 		return err
@@ -267,7 +273,7 @@ func countMission(store *gamedata.Store, users userdata.Store, u *userdata.User,
 		if m.MissionConditionType != int(cond) || progress[m.ID].AchievedNum >= m.MissionConditionNum {
 			continue
 		}
-		if err := users.AddMissionProgress(u.ID, m.ID, 1); err != nil {
+		if err := users.AddMissionProgress(u.ID, m.ID, delta); err != nil {
 			return err
 		}
 	}
