@@ -108,3 +108,11 @@ type EvolutionRequest struct {
 type EvolutionResponse struct {
 	Result bool `json:"result"`
 }
+
+type GetDetailRequest struct {
+	DCardDatasID string `json:"d_card_datas_id"`
+}
+
+type GetDetailResponse struct {
+	UserCardData UserCardData `json:"user_card_data"`
+}

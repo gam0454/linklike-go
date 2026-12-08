@@ -278,6 +278,19 @@ func (s *CardService) Evolution(u *userdata.User, req *dto.EvolutionRequest) (dt
 	return dto.EvolutionResponse{Result: true}, nil
 }
 
+// GetDetail is the card data of one card u owns, as in GetList.
+func (s *CardService) GetDetail(u *userdata.User, req *dto.GetDetailRequest) (dto.GetDetailResponse, error) {
+	owned, card, err := s.ownedCard(u, req.DCardDatasID)
+	if err != nil {
+		return dto.GetDetailResponse{}, err
+	}
+	fans, _, err := s.fan.Levels(u)
+	if err != nil {
+		return dto.GetDetailResponse{}, err
+	}
+	return dto.GetDetailResponse{UserCardData: userCardData(s.store, card, owned, fanOf(fans, card.CharactersID))}, nil
+}
+
 // ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does
 // not own it.
 func (s *CardService) ownedCard(u *userdata.User, dCardDatasID string) (userdata.Card, *gamedata.CardDatasRecord, error) {

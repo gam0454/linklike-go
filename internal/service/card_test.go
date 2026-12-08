@@ -234,3 +234,34 @@ func TestEvolution(t *testing.T) {
 		t.Fatalf("flags = %v %v", c.IsEvolvePossible, c.IsEvolveMax)
 	}
 }
+
+func TestGetDetail(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"},
+		Cards: []userdata.Card{{ID: "card-uid", CardDatasID: 100, StyleLevel: 9, RhythmGameSkillLevel: 3}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
+	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CharactersID: 1021})
+	store.CardRarities = gamedata.NewOrderedMap[int, *gamedata.CardRaritiesRecord]()
+	s := NewCardService(store, users, NewFanLevelService(store, users))
+
+	if _, err := s.GetDetail(u, &dto.GetDetailRequest{DCardDatasID: "other"}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("unowned: %v", err)
+	}
+	r, err := s.GetDetail(u, &dto.GetDetailRequest{DCardDatasID: "card-uid"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := r.UserCardData; c.DCardDatasID != "card-uid" || c.CardDatasID != 100 || c.StyleLevel != 9 || c.RhythmGameSkillList[1].SkillLevel != 3 {
+		t.Fatalf("detail = %+v", c)
+	}
+}
