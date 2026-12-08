@@ -300,6 +300,9 @@ type Store interface {
 	// chapter (the caller applies the category's limit).
 	AddChapterPoint(userID int64, chapterID, categoryID int, point int64) error
 
+	// AddMissionProgress adds delta to the user's progress on missionID.
+	AddMissionProgress(userID int64, missionID int, delta int64) error
+
 	// StartLive records l as the user's live in progress, replacing any
 	// unfinished one.
 	StartLive(userID int64, l *Live) error

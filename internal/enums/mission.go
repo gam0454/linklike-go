@@ -18,6 +18,16 @@ const (
 // Valid reports whether e is one of the defined values.
 func (e MissionType) Valid() bool { return oneOf(int(e), 1, 2, 3, 4, 5, 91, 92, 93, 94) }
 
+// MissionConditionType is missions.tsv mission_condition_type (the client's
+// GameDefine.eMissionConditionType); only the ones the server counts.
+type MissionConditionType int
+
+const (
+	MissionConditionHomeWallpaperChange      MissionConditionType = 120
+	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121
+	MissionConditionChangeClockDesign        MissionConditionType = 122
+)
+
 // BeginnerMissionStatus is a beginner mission's state in
 // beginner_mission/get_list.
 type BeginnerMissionStatus int

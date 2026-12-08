@@ -816,6 +816,14 @@ func (s *SQLiteStore) AddChapterPoint(userID int64, chapterID, categoryID int, p
 	return err
 }
 
+func (s *SQLiteStore) AddMissionProgress(userID int64, missionID int, delta int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received)
+		VALUES (?, ?, ?, 0)
+		ON CONFLICT (user_id, mission_id) DO UPDATE SET achieved_num = achieved_num + excluded.achieved_num`,
+		userID, missionID, delta)
+	return err
+}
+
 func (s *SQLiteStore) StartLive(userID int64, l *Live) error {
 	_, err := s.db.Exec(`INSERT INTO user_rhythm_live (user_id, music_id, difficulty, deck_no,
 			stamina_magnification, friend_card_player_id, friend_card_id, started_at)

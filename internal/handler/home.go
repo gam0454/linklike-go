@@ -4,13 +4,17 @@ import (
 	"log"
 	"net/http"
 
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/httpx"
 	"link-like-lovelive/internal/service"
+	"link-like-lovelive/internal/userdata"
 )
 
 // registerHome ports HomeController, which returned a raw String body (not
 // re-encoded by Jackson), hence WriteString instead of WriteJSON.
-func registerHome(mux *http.ServeMux, profiles *service.ProfileService) {
+func registerHome(mux *http.ServeMux, store *gamedata.Store, users userdata.Store, profiles *service.ProfileService) {
+	settings := service.NewHomeSettingService(store, users)
+	mux.HandleFunc("POST /v1/home/notify_wallpaper_setting", postAs(userRequired, settings.NotifyWallpaperSetting))
 	s := service.NewHomeService(profiles)
 	mux.HandleFunc("POST /v1/home/get_home", func(w http.ResponseWriter, r *http.Request) {
 		u := userFrom(r)
