@@ -12,4 +12,5 @@ func registerPresentBox(mux *http.ServeMux, store *gamedata.Store, users userdat
 	s := service.NewPresentBoxService(store, users)
 	mux.HandleFunc("POST /v1/present_box/get_list", postAs(userRequired, s.GetList))
 	mux.HandleFunc("POST /v1/present_box/set_item", postAs(userRequired, s.SetItem))
+	mux.HandleFunc("POST /v1/present_box/set_item_all", postAs(userRequired, s.SetItemAll))
 }

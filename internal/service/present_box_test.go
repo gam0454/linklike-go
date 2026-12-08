@@ -133,3 +133,46 @@ func TestPresentBoxSetItem(t *testing.T) {
 		t.Fatalf("presents left = %d", n)
 	}
 }
+
+func TestPresentBoxSetItemAll(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000})
+	days := 3
+	for _, p := range []userdata.Present{
+		{ID: "a", ItemType: 3, ItemID: 3004000, Num: 100},
+		{ID: "b", ItemType: 3, ItemID: 3004000, Num: 20, LifeTimeType: 1, LifeTimeDays: &days},
+		{ID: "card", ItemType: 2, ItemID: 10213010, Num: 1},
+	} {
+		if err := users.AddPresent(u.ID, &p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := NewPresentBoxService(store, users)
+
+	no := false
+	r, err := s.SetItemAll(u, &dto.PresentBoxSetItemAllRequest{Page: 1, IsReceiveWithExpire: &no})
+	if err != nil || r.Result != 1 || len(r.ReceiptSuccessItems) != 1 || len(r.ReceiptFailedItems) != 1 || len(r.ReceiptExcludeItems) != 1 {
+		t.Fatalf("without expiring = %+v, %v", r, err)
+	}
+	r, err = s.SetItemAll(u, &dto.PresentBoxSetItemAllRequest{Page: 1})
+	if err != nil || r.Result != 1 || len(r.ReceiptSuccessItems) != 1 || r.ReceiptSuccessItems[0].DPresentBoxesID != "b" {
+		t.Fatalf("all = %+v, %v", r, err)
+	}
+	if n, _ := itemCount(users, u, 3004000); n != 120 {
+		t.Fatalf("style pt = %d", n)
+	}
+	// Only the card is left, and it cannot be received.
+	if r, err := s.SetItemAll(u, &dto.PresentBoxSetItemAllRequest{Page: 1}); err != nil || r.Result != 0 || len(r.ReceiptFailedItems) != 1 {
+		t.Fatalf("card only = %+v, %v", r, err)
+	}
+}

@@ -70,3 +70,19 @@ type PresentBoxSetItemResponse struct {
 	GradeUpData              *GradeUpData        `json:"grade_up_data"`
 	IsNotReceivedGradeReward bool                `json:"is_not_received_grade_reward"`
 }
+
+// PresentBoxSetItemAllRequest: the client (TecoApiRepository) sends only
+// page; is_receive_with_expire stays null.
+type PresentBoxSetItemAllRequest struct {
+	Page                int   `json:"page"`
+	IsReceiveWithExpire *bool `json:"is_receive_with_expire"`
+}
+
+type PresentBoxSetItemAllResponse struct {
+	Result                   enums.ReceiptStatus `json:"result"`
+	ReceiptSuccessItems      []PresentItem       `json:"receipt_success_items"`
+	ReceiptFailedItems       []PresentItem       `json:"receipt_failed_items"`
+	ReceiptExcludeItems      []PresentItem       `json:"receipt_exclude_items"`
+	GradeUpData              *GradeUpData        `json:"grade_up_data"`
+	IsNotReceivedGradeReward bool                `json:"is_not_received_grade_reward"`
+}

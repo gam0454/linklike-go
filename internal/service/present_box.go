@@ -101,6 +101,44 @@ func (s *PresentBoxService) SetItem(u *userdata.User, req *dto.PresentBoxSetItem
 	return dto.PresentBoxSetItemResponse{Result: enums.ReceiptStatusSuccess, ReceiptSuccessItem: &item}, nil
 }
 
+// SetItemAll receives every present on page `page` (as get_list pages
+// them; 0 is taken as 1) like SetItem. A present that has a life time is
+// left in the box and listed as excluded only when is_receive_with_expire
+// is false. result is success when at least one present was received.
+func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetItemAllRequest) (dto.PresentBoxSetItemAllResponse, error) {
+	page := max(req.Page, 1)
+	presents, err := s.users.Presents(u.ID, (page-1)*presentPageSize, presentPageSize)
+	if err != nil {
+		return dto.PresentBoxSetItemAllResponse{}, err
+	}
+	resp := dto.PresentBoxSetItemAllResponse{
+		Result:              enums.ReceiptStatusFailed,
+		ReceiptSuccessItems: []dto.PresentItem{},
+		ReceiptFailedItems:  []dto.PresentItem{},
+		ReceiptExcludeItems: []dto.PresentItem{},
+	}
+	now := time.Now()
+	for _, p := range presents {
+		item := s.presentItem(&p)
+		if req.IsReceiveWithExpire != nil && !*req.IsReceiveWithExpire && enums.LifeTimeType(p.LifeTimeType) != enums.LifeTimeTypeIndefinite {
+			resp.ReceiptExcludeItems = append(resp.ReceiptExcludeItems, item)
+			continue
+		}
+		ok, err := s.receive(u, &p, now)
+		if err != nil {
+			return dto.PresentBoxSetItemAllResponse{}, err
+		}
+		if !ok {
+			resp.ReceiptFailedItems = append(resp.ReceiptFailedItems, item)
+			continue
+		}
+		item.ReceiptedTime = &now
+		resp.ReceiptSuccessItems = append(resp.ReceiptSuccessItems, item)
+		resp.Result = enums.ReceiptStatusSuccess
+	}
+	return resp, nil
+}
+
 // receive grants present p to u at now; false (and nothing changed) if it
 // is of a kind that cannot be received yet.
 func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now time.Time) (bool, error) {
