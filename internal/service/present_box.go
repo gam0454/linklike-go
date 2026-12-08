@@ -198,3 +198,22 @@ func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now t
 	}
 	return err == nil, err
 }
+
+// ItemDetail is one of u's presents (in the box or received) and how many
+// of its item u holds now (free SIsCa: u's free jewels).
+func (s *PresentBoxService) ItemDetail(u *userdata.User, req *dto.PresentBoxItemDetailRequest) (dto.PresentBoxItemDetailResponse, error) {
+	p, err := s.users.FindPresent(u.ID, req.DPresentBoxesID)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return dto.PresentBoxItemDetailResponse{}, fmt.Errorf("no present %q: %w", req.DPresentBoxesID, ErrBadRequest)
+	}
+	if err != nil {
+		return dto.PresentBoxItemDetailResponse{}, err
+	}
+	var held int64
+	if p.ItemID == freeSiscaItemID {
+		held = u.JewelFree
+	} else if held, err = itemCount(s.users, u, p.ItemID); err != nil {
+		return dto.PresentBoxItemDetailResponse{}, err
+	}
+	return dto.PresentBoxItemDetailResponse{Item: s.presentItem(p), Num: int(held)}, nil
+}

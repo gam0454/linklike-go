@@ -97,3 +97,13 @@ type PresentBoxGetHistoryResponse struct {
 	Page       int           `json:"page"`
 	Items      []PresentItem `json:"items,omitempty"`
 }
+
+type PresentBoxItemDetailRequest struct {
+	DPresentBoxesID string `json:"d_present_boxes_id"`
+}
+
+// PresentBoxItemDetailResponse: num is EmitDefaultValue = False.
+type PresentBoxItemDetailResponse struct {
+	Item PresentItem `json:"item"`
+	Num  int         `json:"num,omitempty"`
+}

@@ -218,3 +218,39 @@ func TestPresentBoxGetHistory(t *testing.T) {
 		t.Fatalf("box = %+v", l)
 	}
 }
+
+func TestPresentBoxItemDetail(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AddItem(u.ID, &userdata.Item{ID: "i", ItemID: 3004000, Num: 70}); err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000, Name: "スタイルPt."})
+	if err := users.AddPresent(u.ID, &userdata.Present{ID: "p", ItemType: 3, ItemID: 3004000, Num: 5}); err != nil {
+		t.Fatal(err)
+	}
+	s := NewPresentBoxService(store, users)
+	d, err := s.ItemDetail(u, &dto.PresentBoxItemDetailRequest{DPresentBoxesID: "p"})
+	if err != nil || d.Num != 70 || d.Item.Name != "スタイルPt." || d.Item.Num != 5 {
+		t.Fatalf("detail = %+v, %v", d, err)
+	}
+	if _, err := s.SetItem(u, &dto.PresentBoxSetItemRequest{DPresentBoxesID: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	// Still found once received.
+	if d, err := s.ItemDetail(u, &dto.PresentBoxItemDetailRequest{DPresentBoxesID: "p"}); err != nil || d.Num != 75 || d.Item.ReceiptedTime == nil {
+		t.Fatalf("received detail = %+v, %v", d, err)
+	}
+	if _, err := s.ItemDetail(u, &dto.PresentBoxItemDetailRequest{DPresentBoxesID: "x"}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("unknown: %v", err)
+	}
+}

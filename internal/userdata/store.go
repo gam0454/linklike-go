@@ -373,6 +373,9 @@ type Store interface {
 	// PresentHistory returns the presents the user has received, latest
 	// first, skipping offset and returning at most limit.
 	PresentHistory(userID int64, offset, limit int) ([]Present, error)
+	// FindPresent returns one of the user's presents, in the box or
+	// received; ErrNotFound if they have none with that id.
+	FindPresent(userID int64, id string) (*Present, error)
 	// Present returns one present the user can still receive; ErrNotFound
 	// if it is not in their box (unknown, received or past its limit).
 	Present(userID int64, id string) (*Present, error)

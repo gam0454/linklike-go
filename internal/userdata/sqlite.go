@@ -1326,6 +1326,17 @@ func (s *SQLiteStore) PresentHistory(userID int64, offset, limit int) ([]Present
 	return out, rows.Err()
 }
 
+func (s *SQLiteStore) FindPresent(userID int64, id string) (*Present, error) {
+	p, err := scanPresent(s.db.QueryRow(`SELECT `+presentColumns+` FROM user_presents WHERE user_id = ? AND id = ?`, userID, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
 func (s *SQLiteStore) Present(userID int64, id string) (*Present, error) {
 	p, err := scanPresent(s.db.QueryRow(`SELECT `+presentColumns+`
 		FROM user_presents WHERE user_id = ? AND id = ? AND `+presentOpen, userID, id, ms(time.Now())))

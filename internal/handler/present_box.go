@@ -14,4 +14,5 @@ func registerPresentBox(mux *http.ServeMux, store *gamedata.Store, users userdat
 	mux.HandleFunc("POST /v1/present_box/set_item", postAs(userRequired, s.SetItem))
 	mux.HandleFunc("POST /v1/present_box/set_item_all", postAs(userRequired, s.SetItemAll))
 	mux.HandleFunc("POST /v1/present_box/get_history", postAs(userRequired, s.GetHistory))
+	mux.HandleFunc("POST /v1/present_box/item_detail", postAs(userRequired, s.ItemDetail))
 }
