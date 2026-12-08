@@ -18,11 +18,26 @@ const (
 // Valid reports whether e is one of the defined values.
 func (e MissionType) Valid() bool { return oneOf(int(e), 1, 2, 3, 4, 5, 91, 92, 93, 94) }
 
+// MissionRewardType is what a mission reward gives (missionrewards.tsv
+// reward_category): achievement marks of the mission's tab, or an item.
+type MissionRewardType int
+
+const (
+	MissionRewardTypeMarks MissionRewardType = 1
+	MissionRewardTypeItems MissionRewardType = 2
+)
+
+// Valid reports whether e is one of the defined values.
+func (e MissionRewardType) Valid() bool { return oneOf(int(e), 1, 2) }
+
 // MissionConditionType is missions.tsv mission_condition_type (the client's
 // GameDefine.eMissionConditionType); only the ones the server counts.
 type MissionConditionType int
 
 const (
+	MissionConditionGetUniqueCardCount       MissionConditionType = 20
+	MissionConditionTotalStyleLevel          MissionConditionType = 30
+	MissionConditionMemberFanLevel           MissionConditionType = 60
 	MissionConditionHomeWallpaperChange      MissionConditionType = 120
 	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121
 	MissionConditionChangeClockDesign        MissionConditionType = 122

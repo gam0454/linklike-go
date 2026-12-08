@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	_ "modernc.org/sqlite"
 
@@ -95,5 +96,78 @@ func TestBeginnerList(t *testing.T) {
 	}
 	if l := c[2].MissionList; len(l) != 1 || l[0].AchievedNum != 0 || l[0].Status != 0 {
 		t.Fatalf("custom missions = %+v", l)
+	}
+}
+
+func TestMissionGetList(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.db")
+	users, err := userdata.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"},
+		Cards: []userdata.Card{{CardDatasID: 100, StyleLevel: 30}, {CardDatasID: 200, StyleLevel: 10}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
+	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CharactersID: 1021})
+	store.CardDatas.Put(200, &gamedata.CardDatasRecord{ID: 200, CharactersID: 1022})
+	end := time.Now().AddDate(1, 0, 0)
+	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
+	for _, m := range []*gamedata.MissionsRecord{
+		{ID: 10010001, MissionType: 1, MissionConditionNum: 3, SortOrder: 1},
+		{ID: 10010002, MissionType: 1, MissionConditionNum: 5, SortOrder: 2},
+		{ID: 20010001, MissionType: 2, MissionConditionNum: 50, NextMissionsID: 20010002, SortOrder: 1},
+		{ID: 20010002, MissionType: 2, MissionConditionNum: 100, OpenType: 1, SortOrder: 1},
+		{ID: 30302101, MissionType: 3, MissionConditionType: 30, MissionConditionNum: 300, MissionConditionDetail: 1021, SortOrder: 1},
+		{ID: 30200001, MissionType: 3, MissionConditionType: 20, MissionConditionNum: 20, SortOrder: 2},
+	} {
+		m.EndTime = end
+		store.Missions.Put(m.ID, m)
+	}
+	store.MissionRewards = map[int][]gamedata.MissionRewardsRecord{
+		10010001: {{MissionsID: 10010001, RewardCategory: 1, RewardNum: 1}},
+		20010001: {{MissionsID: 20010001, RewardCategory: 1, RewardNum: 2}},
+	}
+	store.MissionAchieveRewards = map[int][]gamedata.MissionAchieveRewardsRecord{
+		2: {{MissionType: 2, AchieveMarkNum: 2, RewardType: 3, ItemsID: 1002001, RewardNum: 50}},
+	}
+
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 10010001, 3, 1), (1, 10010002, 9, 0), (1, 20010001, 50, 1), (1, 20010002, 60, 0)`); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := NewMissionService(store, users).GetList(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := got.MissionList
+	if len(g) != 3 || g[0].StartDate == nil || g[2].StartDate != nil {
+		t.Fatalf("groups = %+v", g)
+	}
+	// Received daily mission is gone; the other is capped at its condition.
+	if l := g[0].MissionList; len(l) != 1 || l[0].MissionID != 10010002 || l[0].AchievedNum != 5 || !l[0].IsAchieved {
+		t.Fatalf("daily = %+v", l)
+	}
+	// The weekly chain moved on to its next step; its marks count.
+	if l := g[1].MissionList; len(l) != 1 || l[0].MissionID != 20010002 || l[0].AchievedNum != 60 || l[0].IsAchieved {
+		t.Fatalf("weekly = %+v", l)
+	}
+	if a := g[1].AchieveRewardList; len(a) != 1 || a[0].AchievedNum != 2 || !a[0].IsAchieved || a[0].RewardList[0].ItemID != 1002001 {
+		t.Fatalf("weekly achieve = %+v", a)
+	}
+	// Main missions measured on owned cards.
+	if l := g[2].MissionList; len(l) != 2 || l[0].AchievedNum != 30 || l[1].AchievedNum != 2 {
+		t.Fatalf("main = %+v", l)
 	}
 }

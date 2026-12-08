@@ -457,3 +457,40 @@ type MusicLevelsRecord struct {
 	Exp      int64
 	TotalExp int64
 }
+
+// MissionRewardsRecord is missionrewards.tsv: one reward of a mission.
+type MissionRewardsRecord struct {
+	ID             int
+	MissionsID     int
+	RewardCategory int
+	RewardType     int
+	ItemsID        int
+	RewardNum      int64
+	RewardTextID   int
+}
+
+// MissionAchieveRewardsRecord is missionachieverewards.tsv: the reward of a
+// mission tab for reaching AchieveMarkNum achieved missions.
+type MissionAchieveRewardsRecord struct {
+	ID             int
+	MissionType    int
+	AchieveMarkNum int64
+	RewardType     int
+	ItemsID        int
+	RewardNum      int64
+	RewardTextID   int
+	SortOrder      int
+}
+
+// CommonMissionsRecord is commonmissions.tsv: the common mission rewards,
+// received in OrderID order once ClearConditionNum stars are collected.
+type CommonMissionsRecord struct {
+	ID                int
+	ClearConditionNum int
+	RewardType        int
+	ItemsID           int
+	RewardNum         int64
+	OrderID           int
+	StartTime         time.Time
+	EndTime           time.Time
+}

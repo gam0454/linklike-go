@@ -25,6 +25,9 @@ type Store struct {
 	CardRarities          *OrderedMap[int, *CardRaritiesRecord]
 	Items                 *OrderedMap[int, *ItemsRecord]
 	Missions              *OrderedMap[int, *MissionsRecord]
+	MissionRewards        map[int][]MissionRewardsRecord        // by missions id, in id order
+	MissionAchieveRewards map[int][]MissionAchieveRewardsRecord // by mission type, in sort order
+	CommonMissions        []CommonMissionsRecord                // in order id order
 	MusicScoreRewardDatas *OrderedMap[int, *MusicScoreRewardDatasRecord]
 	musicScoreRewards     map[[2]int]*MusicScoreRewardsRecord // by {series, type}
 	MusicLevels           []MusicLevelsRecord                 // by TotalExp
@@ -163,6 +166,28 @@ func Load(masterDir, dbPath string) (*Store, error) {
 	if s.Missions, err = loadOrdered(masterDir, "missions.tsv", func(r *MissionsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
+	missionRewards, err := LoadMaster[MissionRewardsRecord](masterDir, "missionrewards.tsv")
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(missionRewards, func(i, j int) bool { return missionRewards[i].ID < missionRewards[j].ID })
+	s.MissionRewards = make(map[int][]MissionRewardsRecord)
+	for _, r := range missionRewards {
+		s.MissionRewards[r.MissionsID] = append(s.MissionRewards[r.MissionsID], r)
+	}
+	achieveRewards, err := LoadMaster[MissionAchieveRewardsRecord](masterDir, "missionachieverewards.tsv")
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(achieveRewards, func(i, j int) bool { return achieveRewards[i].SortOrder < achieveRewards[j].SortOrder })
+	s.MissionAchieveRewards = make(map[int][]MissionAchieveRewardsRecord)
+	for _, r := range achieveRewards {
+		s.MissionAchieveRewards[r.MissionType] = append(s.MissionAchieveRewards[r.MissionType], r)
+	}
+	if s.CommonMissions, err = LoadMaster[CommonMissionsRecord](masterDir, "commonmissions.tsv"); err != nil {
+		return nil, err
+	}
+	sort.Slice(s.CommonMissions, func(i, j int) bool { return s.CommonMissions[i].OrderID < s.CommonMissions[j].OrderID })
 	levels, err := LoadMaster[CardLevelsRecord](masterDir, "cardlevels.tsv")
 	if err != nil {
 		return nil, err

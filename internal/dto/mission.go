@@ -1,6 +1,10 @@
 package dto
 
-import "link-like-lovelive/internal/enums"
+import (
+	"time"
+
+	"link-like-lovelive/internal/enums"
+)
 
 type StepUpBeginnerMission struct {
 	MissionID   int   `json:"mission_id"`
@@ -27,4 +31,52 @@ type BeginnerMissionCategory struct {
 
 type BeginnerMissionGetListResponse struct {
 	MissionCategoryList []BeginnerMissionCategory `json:"mission_category_list"`
+}
+
+type MissionRewardInfo struct {
+	RewardType enums.MissionRewardType `json:"reward_type"`
+	ItemType   enums.ItemType          `json:"item_type"`
+	ItemID     int                     `json:"item_id"`
+	RewardNum  int64                   `json:"reward_num"`
+}
+
+type MissionInfo struct {
+	MissionID            int                 `json:"mission_id"`
+	Name                 string              `json:"name"`
+	Description          string              `json:"description"`
+	ConditionAchieveNum  int64               `json:"condition_achieve_num"`
+	AchievedNum          int64               `json:"achieved_num"`
+	TransitionContentsID int                 `json:"transition_contents_id"`
+	IsAchieved           bool                `json:"is_achieved"`
+	RewardList           []MissionRewardInfo `json:"reward_list"`
+}
+
+type MissionAchieveRewardInfo struct {
+	AchievedNum int64               `json:"achieved_num"`
+	TargetNum   int64               `json:"target_num"`
+	IsAchieved  bool                `json:"is_achieved"`
+	RewardList  []MissionRewardInfo `json:"reward_list"`
+}
+
+// MissionGroupInfo is one mission tab. StartDate and EndDate are nullable
+// (Nullable<DateTime>).
+type MissionGroupInfo struct {
+	MissionType       enums.MissionType          `json:"mission_type"`
+	SeriesName        string                     `json:"series_name"`
+	SeriesDescription string                     `json:"series_description"`
+	StartDate         *time.Time                 `json:"start_date"`
+	EndDate           *time.Time                 `json:"end_date"`
+	MissionList       []MissionInfo              `json:"mission_list"`
+	AchieveRewardList []MissionAchieveRewardInfo `json:"achieve_reward_list"`
+}
+
+type CommonMission struct {
+	SchoolStageStar int `json:"school_stage_star"`
+	RhythmGameStar  int `json:"rhythm_game_star"`
+	ReceivedOrder   int `json:"received_order"`
+}
+
+type MissionGetListResponse struct {
+	MissionList       []MissionGroupInfo `json:"mission_list"`
+	CommonMissionInfo CommonMission      `json:"common_mission_info"`
 }
