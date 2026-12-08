@@ -417,6 +417,11 @@ type MusicScoreRewardDatasRecord struct {
 
 // MusicLevelsRecord is musiclevels.tsv: the music mastery experience needed
 // for each mastery level. TotalExp is the experience from level 1.
+// TutorialsRecord is one tutorial (tutorials.tsv); only the id is used.
+type TutorialsRecord struct {
+	ID int
+}
+
 type MusicLevelsRecord struct {
 	ID       int
 	Type     int

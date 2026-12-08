@@ -6,14 +6,15 @@ import (
 	"net/http"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/httpx"
 	"link-like-lovelive/internal/service"
 	"link-like-lovelive/internal/userdata"
 )
 
 // registerUser ports UserController.
-func registerUser(mux *http.ServeMux, sessions *service.SessionService, users userdata.Store) {
-	s := service.NewUserService(sessions, users)
+func registerUser(mux *http.ServeMux, store *gamedata.Store, sessions *service.SessionService, users userdata.Store) {
+	s := service.NewUserService(store, sessions, users)
 	mux.HandleFunc("POST /v1/user/login", postAs(userOptional, s.Login))
 	mux.HandleFunc("PUT /v1/user/push/device", func(w http.ResponseWriter, r *http.Request) {
 		// @RequestBody String (required) returning null: 200 with an empty body.

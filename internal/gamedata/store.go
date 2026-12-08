@@ -26,6 +26,7 @@ type Store struct {
 	MusicScoreRewardDatas *OrderedMap[int, *MusicScoreRewardDatasRecord]
 	musicScoreRewards     map[[2]int]*MusicScoreRewardsRecord // by {series, type}
 	MusicLevels           []MusicLevelsRecord                 // by TotalExp
+	Tutorials             []TutorialsRecord                   // file order
 	cardLevels            map[[2]int]*CardLevelsRecord        // by {level table, level}
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
@@ -140,6 +141,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	sort.Slice(s.MusicLevels, func(i, j int) bool { return s.MusicLevels[i].TotalExp < s.MusicLevels[j].TotalExp })
+	if s.Tutorials, err = LoadMaster[TutorialsRecord](masterDir, "tutorials.tsv"); err != nil {
+		return nil, err
+	}
 	if s.Missions, err = loadOrdered(masterDir, "missions.tsv", func(r *MissionsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}

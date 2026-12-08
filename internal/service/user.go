@@ -5,6 +5,7 @@ import (
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
 )
@@ -12,12 +13,13 @@ import (
 const pushDeviceToken = "cZTwflXiTGCvgB-oRXDBxC:APA91bGxZDnsXgvZ4xCfAQOMFeCqxligWKiGUNoxo0vARHDxwvQPfmvIDh_ROqXCOWL63k04n6AvVjCSECCTzub7eeNT3wiP1NQxoDdRLz4cfV26TkocLyI"
 
 type UserService struct {
+	store    *gamedata.Store
 	sessions *SessionService
 	users    userdata.Store
 }
 
-func NewUserService(sessions *SessionService, users userdata.Store) *UserService {
-	return &UserService{sessions: sessions, users: users}
+func NewUserService(store *gamedata.Store, sessions *SessionService, users userdata.Store) *UserService {
+	return &UserService{store: store, sessions: sessions, users: users}
 }
 
 // Login answers "registered" for a known account and "temporary" (start the
@@ -56,21 +58,45 @@ func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.Us
 	if err := s.users.UpdateUser(u); err != nil {
 		return dto.UserLoginResponse{}, err
 	}
+	tutorials, inTutorial, err := s.tutorialsStatus(u)
+	if err != nil {
+		return dto.UserLoginResponse{}, err
+	}
 	return dto.UserLoginResponse{
 		Type:                    enums.UserTypeRegisterd,
 		SessionToken:            util.NewUUID(),
-		IsTutorial:              true,
+		IsTutorial:              inTutorial,
 		IsTermUpdate:            false,
 		IsLoginBonusReceive:     true,
 		PushDeviceToken:         pushDeviceToken,
 		SiscaProductIDList:      []string{},
 		MembershipProductIDList: []string{},
 		ItemStoreProductIDList:  []string{},
-		// Always empty, as the Java server sent it. Filling it with the steps
-		// recorded by tutorial/set_step (while is_tutorial stays true) made the
-		// client hang after login; the steps are only stored for now.
-		TutorialsStatusList: []dto.TutorialsStatusInfo{},
+		TutorialsStatusList:     tutorials,
 	}, nil
+}
+
+// tutorialsStatus lists every tutorial in tutorials.tsv with whether the user
+// completed it (tutorial/set_step); the user is still in the tutorial while
+// any is incomplete.
+func (s *UserService) tutorialsStatus(u *userdata.User) ([]dto.TutorialsStatusInfo, bool, error) {
+	done, err := s.users.CompletedTutorials(u.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	completed := make(map[int]bool, len(done))
+	for _, id := range done {
+		completed[id] = true
+	}
+	list := make([]dto.TutorialsStatusInfo, 0, len(s.store.Tutorials))
+	inTutorial := false
+	for _, t := range s.store.Tutorials {
+		list = append(list, dto.TutorialsStatusInfo{TutorialID: t.ID, IsComplete: completed[t.ID]})
+		if !completed[t.ID] {
+			inTutorial = true
+		}
+	}
+	return list, inTutorial, nil
 }
 
 // PushDevices returns the literal string "null" (Spring returned String "null").
