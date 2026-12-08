@@ -384,6 +384,16 @@ func (s *ProfileService) SetName(u *userdata.User, req *dto.ProfileSetNameReques
 	return dto.ProfileSetNameResponse{Result: true}, nil
 }
 
+// SetComment sets u's profile comment. The client checks the length and
+// wording; an empty comment clears it.
+func (s *ProfileService) SetComment(u *userdata.User, req *dto.ProfileSetCommentRequest) (dto.ProfileSetCommentResponse, error) {
+	u.Comment = req.Comment
+	if err := s.users.UpdateUser(u); err != nil {
+		return dto.ProfileSetCommentResponse{}, err
+	}
+	return dto.ProfileSetCommentResponse{Result: true}, nil
+}
+
 // emptyPartsInfo is the parts info of a player without a chosen design:
 // the official server sends an empty JSON string (`""`), not an empty
 // value. The client parses parts info as JSON, and the profile screen hangs

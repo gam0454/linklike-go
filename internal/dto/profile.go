@@ -178,3 +178,13 @@ type ProfileSetNameRequest struct {
 type ProfileSetNameResponse struct {
 	Result bool `json:"result"`
 }
+
+// ProfileSetCommentRequest omits comment when it is empty
+// (EmitDefaultValue = False), which clears the comment.
+type ProfileSetCommentRequest struct {
+	Comment string `json:"comment"`
+}
+
+type ProfileSetCommentResponse struct {
+	Result bool `json:"result"`
+}
