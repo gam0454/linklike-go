@@ -146,3 +146,17 @@ type RhythmGameLiveSetFinishResponse struct {
 	RhythmGameStarTotalCount int                                         `json:"rhythm_game_star_total_count"`
 	AppliedCampaignTypes     []enums.CampaignType                        `json:"applied_campaign_types"`
 }
+
+type ModifyRhythmGameDeckCard struct {
+	DCardDatasID string `json:"d_card_datas_id,omitempty"`
+	SlotNo       int    `json:"slot_no"`
+}
+
+type ModifyRhythmGameDeck struct {
+	DeckNo       int                        `json:"deck_no"`
+	DeckCardList []ModifyRhythmGameDeckCard `json:"deck_card_list"`
+}
+
+type RhythmGameDeckModifyDeckListRequest struct {
+	ModifyDeckList []ModifyRhythmGameDeck `json:"modify_deck_list"`
+}

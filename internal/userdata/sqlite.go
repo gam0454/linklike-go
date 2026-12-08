@@ -850,3 +850,47 @@ func (s *SQLiteStore) SaveLiveResult(userID int64, r *LiveResult) error {
 	}
 	return tx.Commit()
 }
+
+func (s *SQLiteStore) SetDeckCards(userID int64, decks []Deck) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, d := range decks {
+		if _, err := tx.Exec(`INSERT INTO user_decks (user_id, deck_no, deck_id, name) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, deck_no) DO NOTHING`, userID, d.DeckNo, d.DeckID, d.Name); err != nil {
+			return err
+		}
+		// Keep each slot's deck card id when the slot stays filled.
+		ids := map[int]string{}
+		rows, err := tx.Query(`SELECT slot_no, deck_card_id FROM user_deck_cards WHERE user_id = ? AND deck_no = ?`, userID, d.DeckNo)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var slot int
+			var id string
+			if err := rows.Scan(&slot, &id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids[slot] = id
+		}
+		rows.Close()
+		if _, err := tx.Exec(`DELETE FROM user_deck_cards WHERE user_id = ? AND deck_no = ?`, userID, d.DeckNo); err != nil {
+			return err
+		}
+		for _, c := range d.Cards {
+			id := ids[c.SlotNo]
+			if id == "" {
+				id = c.DeckCardID
+			}
+			if _, err := tx.Exec(`INSERT INTO user_deck_cards (user_id, deck_no, slot_no, deck_card_id, card_datas_id)
+				VALUES (?, ?, ?, ?, ?)`, userID, d.DeckNo, c.SlotNo, id, c.CardDatasID); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}

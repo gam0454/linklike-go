@@ -240,3 +240,37 @@ func TestLive(t *testing.T) {
 		t.Fatalf("after end: got %v", err)
 	}
 }
+
+func TestSetDeckCards(t *testing.T) {
+	s, _ := openTemp(t)
+	defer s.Close()
+	a, err := s.CreateUser(sampleUser("PLAYER_A", "dev-a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.SetDeckCards(a.ID, []Deck{
+		// deck 1 exists: keeps its id/name, slot 1 keeps dc-1, slot 2 is now empty
+		{DeckNo: 1, DeckID: "ignored", Name: "ignored", Cards: []DeckCard{{SlotNo: 1, DeckCardID: "new-1", CardDatasID: 200}, {SlotNo: 3, DeckCardID: "new-3", CardDatasID: 100}}},
+		// deck 2 is new
+		{DeckNo: 2, DeckID: "deck-2", Name: "デッキ2", Cards: []DeckCard{{SlotNo: 1, DeckCardID: "n2-1", CardDatasID: 100}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decks, err := s.Decks(a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decks) != 2 {
+		t.Fatalf("decks = %+v", decks)
+	}
+	d1 := decks[0]
+	if d1.DeckID != "deck-1" || d1.Name != "デッキ1" || len(d1.Cards) != 2 ||
+		d1.Cards[0] != (DeckCard{SlotNo: 1, DeckCardID: "dc-1", CardDatasID: 200}) ||
+		d1.Cards[1] != (DeckCard{SlotNo: 3, DeckCardID: "new-3", CardDatasID: 100}) {
+		t.Fatalf("deck 1 = %+v", d1)
+	}
+	if d2 := decks[1]; d2.DeckID != "deck-2" || len(d2.Cards) != 1 || d2.Cards[0].DeckCardID != "n2-1" {
+		t.Fatalf("deck 2 = %+v", d2)
+	}
+}

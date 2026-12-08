@@ -302,6 +302,12 @@ type Store interface {
 
 	Cards(userID int64) ([]Card, error)
 	Decks(userID int64) ([]Deck, error)
+	// SetDeckCards replaces the cards of each deck in decks (by DeckNo), in
+	// one transaction. A deck the user does not have yet is created with
+	// d.DeckID and d.Name; an existing deck keeps its id and name. A slot that
+	// stays filled keeps its deck card id; a newly filled one gets
+	// c.DeckCardID.
+	SetDeckCards(userID int64, decks []Deck) error
 
 	Close() error
 }
