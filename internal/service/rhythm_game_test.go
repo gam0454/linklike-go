@@ -80,7 +80,7 @@ func TestRhythmGameHome(t *testing.T) {
 	m := home.MusicList[0]
 	if m.MusicMasteryLevel != 5 || m.HighScore != 123456 || m.HighScoreAchievementStatus != enums.RhythmGameAchievementStatusA ||
 		len(m.MusicScores) != 1 || m.MusicScores[0].Difficulty != enums.MusicScoreDifficultyExpert ||
-		m.MusicScores[0].TechnicalScore != 98765 || m.MusicScores[0].ClearLamp != enums.MusicScoreClearLampFullCombo {
+		m.MusicScores[0].ClearLamp != enums.MusicScoreClearLampFullCombo {
 		t.Fatalf("played song = %+v", m)
 	}
 	if home.RhythmGameStarTotalCount != 42 || home.ReceivedTotalMissionOrder != 2 || home.AutoPlayTicketInfo.Num != 7 {

@@ -32,8 +32,10 @@ type User struct {
 	LastLoginAt      time.Time
 }
 
-// Card is one owned card.
+// Card is one owned card. ID is its d_card_datas_id (a UUID; CreateUser
+// makes one when empty). A player owns at most one card per CardDatasID.
 type Card struct {
+	ID              string
 	CardDatasID     int
 	StyleLevel      int
 	LimitBreakTimes int

@@ -41,7 +41,8 @@ func TestSetFriendCard(t *testing.T) {
 	if _, err := s.SetFriendCard(u, &dto.FollowSetFriendCardRequest{RhythmGameCardID: "100"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := users.FriendCards(u.ID); len(got) != 1 || got[2] != 100 {
-		t.Fatalf("friend cards after unset = %v", got)
+	// An empty id keeps that type as it was.
+	if got, _ := users.FriendCards(u.ID); got[1] != 100 || got[2] != 100 {
+		t.Fatalf("friend cards after partial set = %v", got)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"link-like-lovelive/internal/util"
 )
 
 // migrations are applied in order, once each; the number of applied ones is
@@ -183,6 +185,13 @@ var migrations = []string{
 		card_datas_id INTEGER NOT NULL,
 		PRIMARY KEY (user_id, card_type)
 	);`,
+	// Owned cards get their own id (d_card_datas_id), a UUID as on the
+	// official server; existing cards get a random v4 UUID.
+	`ALTER TABLE user_cards ADD COLUMN card_uid TEXT NOT NULL DEFAULT '';
+	UPDATE user_cards SET card_uid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' ||
+		substr(lower(hex(randomblob(2))), 2) || '-' || substr('89ab', 1 + (abs(random()) % 4), 1) ||
+		substr(lower(hex(randomblob(2))), 2) || '-' || lower(hex(randomblob(6)));
+	CREATE UNIQUE INDEX user_cards_uid ON user_cards (card_uid);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -313,13 +322,17 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 		return nil, err
 	}
 
-	cardStmt, err := tx.Prepare(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at) VALUES (?, ?, ?, ?, ?)`)
+	cardStmt, err := tx.Prepare(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at, card_uid) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return nil, err
 	}
 	defer cardStmt.Close()
 	for _, c := range nu.Cards {
-		if _, err := cardStmt.Exec(u.ID, c.CardDatasID, c.StyleLevel, c.LimitBreakTimes, ms(now)); err != nil {
+		uid := c.ID
+		if uid == "" {
+			uid = util.NewUUID()
+		}
+		if _, err := cardStmt.Exec(u.ID, c.CardDatasID, c.StyleLevel, c.LimitBreakTimes, ms(now), uid); err != nil {
 			return nil, fmt.Errorf("card %d: %w", c.CardDatasID, err)
 		}
 	}
@@ -382,7 +395,7 @@ func (s *SQLiteStore) CompletedTutorials(userID int64) ([]int, error) {
 }
 
 func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
-	rows, err := s.db.Query(`SELECT card_datas_id, style_level, limit_break_times, created_at
+	rows, err := s.db.Query(`SELECT card_uid, card_datas_id, style_level, limit_break_times, created_at
 		FROM user_cards WHERE user_id = ? ORDER BY created_at, card_datas_id`, userID)
 	if err != nil {
 		return nil, err
@@ -392,7 +405,7 @@ func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
 	for rows.Next() {
 		var c Card
 		var created int64
-		if err := rows.Scan(&c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created); err != nil {
+		if err := rows.Scan(&c.ID, &c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = fromMS(created)

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"link-like-lovelive/internal/enums"
 )
 
 // Store replaces the Java *Factory classes and their static maps. It is loaded
@@ -287,6 +289,19 @@ func (s *Store) SeasonFanLevel(seasonID int, exp int64) int {
 		level = r.Level
 	}
 	return level
+}
+
+// IsMemberCard reports whether c is a card of a member with a fan level
+// (characters.tsv is_exist_fan_lv). Unit cards (characters such as 1020
+// "102期生" or 1044 Edelied) and 1011 大賀美沙知 are not: the client hangs
+// on the profile screen when the card list holds one, so the server neither
+// grants nor sends them until their format is known.
+func (s *Store) IsMemberCard(c *CardDatasRecord) bool {
+	if s.Characters == nil {
+		return true
+	}
+	ch, ok := s.Characters.Get(c.CharactersID)
+	return ok && ch.IsExistFanLv == enums.IsExistFanLvTrue
 }
 
 // BaseCards returns, for every card series (cardseries.tsv order), the card

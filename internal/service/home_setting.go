@@ -32,7 +32,7 @@ func (s *HomeSettingService) GetCustomSetting(u *userdata.User) (dto.HomeGetCust
 	if err != nil {
 		return dto.HomeGetCustomSettingResponse{}, err
 	}
-	cards, err := s.users.Cards(u.ID)
+	cards, err := memberCards(s.store, s.users, u)
 	if err != nil {
 		return dto.HomeGetCustomSettingResponse{}, err
 	}

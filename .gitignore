@@ -13,3 +13,7 @@ serverdata.db
 
 # Debug dump of the last response
 request.txt
+*.har
+a95c2638-1453-4447-80e1-ae85950e3584.json
+requests.log
+debug_override/

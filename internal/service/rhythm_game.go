@@ -111,7 +111,6 @@ func rhythmGameMusic(musicID int, rec *userdata.RhythmGameMusic) dto.RhythmGameM
 	for _, sc := range rec.Scores {
 		m.MusicScores = append(m.MusicScores, dto.MusicScore{
 			Difficulty:             enums.MusicScoreDifficulty(sc.Difficulty),
-			TechnicalScore:         sc.TechnicalScore,
 			BestCombo:              sc.BestCombo,
 			ComboAchievementStatus: enums.RhythmGameAchievementStatus(sc.ComboStatus),
 			ClearLamp:              enums.MusicScoreClearLamp(sc.ClearLamp),
@@ -174,17 +173,17 @@ func (s *RhythmGameService) decks(u *userdata.User, fans map[int]CharacterFan) (
 	if err != nil {
 		return nil, nil, err
 	}
-	owned := make(map[string]bool, len(cardData))
+	uids := make(map[int]string, len(cardData)) // card_datas id -> d_card_datas_id
 	for _, c := range cardData {
-		owned[c.DCardDatasID] = true
+		uids[c.CardDatasID] = c.DCardDatasID
 	}
 
 	decks := make([]dto.RhythmGameDeckInfo, 0, len(stored))
 	for _, d := range stored {
 		deckCards := make([]dto.RhythmGameDeckCardInfo, 0, len(d.Cards))
 		for _, c := range d.Cards {
-			id := dCardDatasID(c.CardDatasID)
-			if !owned[id] {
+			id, ok := uids[c.CardDatasID]
+			if !ok {
 				return nil, nil, fmt.Errorf("deck %d slot %d: card %d is not owned", d.DeckNo, c.SlotNo, c.CardDatasID)
 			}
 			deckCards = append(deckCards, dto.RhythmGameDeckCardInfo{

@@ -6,9 +6,12 @@ import (
 	"link-like-lovelive/internal/enums"
 )
 
+// MusicScore is one difficulty's best result in rhythm_game/home. The
+// client's MusicScore also has technical_score (EmitDefaultValue false); the
+// official server leaves it out, and sending it made the client hang on
+// rhythm_game/home, so it is not sent.
 type MusicScore struct {
 	Difficulty             enums.MusicScoreDifficulty        `json:"difficulty"`
-	TechnicalScore         int                               `json:"technical_score"`
 	BestCombo              int                               `json:"best_combo"`
 	ComboAchievementStatus enums.RhythmGameAchievementStatus `json:"combo_achievement_status"`
 	ClearLamp              enums.MusicScoreClearLamp         `json:"clear_lamp"`

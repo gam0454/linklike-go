@@ -17,8 +17,8 @@ func NewFollowService(store *gamedata.Store, users userdata.Store) *FollowServic
 }
 
 // SetFriendCard sets the cards other players borrow from u: one for the
-// school idol stage, one for the rhythm game. An empty id unsets that one;
-// any other id must be a card u owns.
+// school idol stage, one for the rhythm game. An empty id leaves that one
+// as it is; any other id must be a card u owns.
 func (s *FollowService) SetFriendCard(u *userdata.User, req *dto.FollowSetFriendCardRequest) (dto.FollowSetFriendCardResponse, error) {
 	cards := make(map[int]int, 2)
 	for t, id := range map[enums.FollowCardType]string{
@@ -26,7 +26,6 @@ func (s *FollowService) SetFriendCard(u *userdata.User, req *dto.FollowSetFriend
 		enums.FollowCardTypeRhythmGame:      req.RhythmGameCardID,
 	} {
 		if id == "" {
-			cards[int(t)] = 0
 			continue
 		}
 		c, _, err := findOwnedCard(s.store, s.users, u, id)

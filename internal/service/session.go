@@ -88,6 +88,9 @@ func (s *SessionService) newUser(deviceID string) *userdata.NewUser {
 	base := s.store.BaseCards()
 	cards := make([]userdata.Card, 0, len(base))
 	for _, c := range base {
+		if !s.store.IsMemberCard(c) {
+			continue
+		}
 		cards = append(cards, userdata.Card{
 			CardDatasID:     c.ID,
 			StyleLevel:      c.Style,

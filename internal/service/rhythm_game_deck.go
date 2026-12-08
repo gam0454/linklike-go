@@ -2,7 +2,6 @@ package service
 
 import (
 	"fmt"
-	"strconv"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/userdata"
@@ -20,13 +19,9 @@ const (
 // without a card (empty d_card_datas_id) is left empty. A new deck number
 // creates the deck, named デッキN.
 func (s *RhythmGameService) ModifyDeckList(u *userdata.User, req *dto.RhythmGameDeckModifyDeckListRequest) (dto.Empty, error) {
-	cards, err := s.users.Cards(u.ID)
+	cards, err := memberCards(s.store, s.users, u)
 	if err != nil {
 		return dto.Empty{}, err
-	}
-	owned := make(map[int]bool, len(cards))
-	for _, c := range cards {
-		owned[c.CardDatasID] = true
 	}
 
 	var decks []userdata.Deck
@@ -46,9 +41,10 @@ func (s *RhythmGameService) ModifyDeckList(u *userdata.User, req *dto.RhythmGame
 			if c.DCardDatasID == "" {
 				continue
 			}
-			id, err := strconv.Atoi(c.DCardDatasID)
+			oc, ok := matchOwnedCard(cards, c.DCardDatasID)
+			id := oc.CardDatasID
 			card := s.store.CardData(id)
-			if err != nil || !owned[id] || card == nil {
+			if !ok || card == nil {
 				return dto.Empty{}, fmt.Errorf("deck %d slot %d: card %q is not owned: %w", md.DeckNo, c.SlotNo, c.DCardDatasID, ErrBadRequest)
 			}
 			if seenChar[card.CharactersID] {

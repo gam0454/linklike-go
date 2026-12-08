@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"log"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -26,7 +28,9 @@ func NewUserService(store *gamedata.Store, sessions *SessionService, users userd
 // registration flow) otherwise. u comes from the x-device-specific-id header;
 // the body's device_specific_id is used when the header is missing. A login
 // that carries a player_id for an unknown device (an install that registered
-// against the old stateless server) gets an account with that player id.
+// against the old stateless server) gets an account with that player id,
+// unless another account already has it (a device whose account moved away
+// by account/connect): that login is temporary, so no stray account is made.
 func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.UserLoginResponse, error) {
 	var err error
 	if u == nil && req.DeviceSpecificID != "" {
@@ -34,8 +38,16 @@ func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.Us
 			return dto.UserLoginResponse{}, err
 		}
 		if u == nil && req.PlayerID != "" {
-			if u, err = s.sessions.Create(req.DeviceSpecificID, req.PlayerID); err != nil {
+			taken, err := s.users.UserByPlayerID(req.PlayerID)
+			switch {
+			case errors.Is(err, userdata.ErrNotFound):
+				if u, err = s.sessions.Create(req.DeviceSpecificID, req.PlayerID); err != nil {
+					return dto.UserLoginResponse{}, err
+				}
+			case err != nil:
 				return dto.UserLoginResponse{}, err
+			default:
+				log.Printf("login: device %s is not %s's (the account moved); not creating an account", req.DeviceSpecificID, taken.PlayerID)
 			}
 		}
 	}

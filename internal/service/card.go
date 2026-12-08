@@ -36,7 +36,7 @@ func (s *CardService) GetList(u *userdata.User, req *dto.CardGetListRequest) (dt
 
 // ownedCardData is the card data of every card u owns.
 func ownedCardData(store *gamedata.Store, users userdata.Store, u *userdata.User, fans map[int]CharacterFan) ([]dto.UserCardData, error) {
-	owned, err := users.Cards(u.ID)
+	owned, err := memberCards(store, users, u)
 	if err != nil {
 		return nil, err
 	}
@@ -51,10 +51,6 @@ func ownedCardData(store *gamedata.Store, users userdata.Store, u *userdata.User
 	}
 	return list, nil
 }
-
-// dCardDatasID is the id of an owned card instance. A player owns at most one
-// copy of each card, so the master card id doubles as the instance id.
-func dCardDatasID(cardDatasID int) string { return strconv.Itoa(cardDatasID) }
 
 const (
 	cardMaxLimitBreakTimes = 4
@@ -83,7 +79,7 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 	}
 
 	return dto.UserCardData{
-		DCardDatasID:       dCardDatasID(card.ID),
+		DCardDatasID:       owned.ID,
 		CardDatasID:        card.ID,
 		CardName:           card.Name,
 		StyleLevel:         int64(owned.StyleLevel),
@@ -168,23 +164,51 @@ func (s *CardService) ownedCard(u *userdata.User, dCardDatasID string) (userdata
 // findOwnedCard finds u's card by its d_card_datas_id; ErrBadRequest if u
 // does not own it.
 func findOwnedCard(store *gamedata.Store, users userdata.Store, u *userdata.User, dCardDatasID string) (userdata.Card, *gamedata.CardDatasRecord, error) {
-	id, err := strconv.Atoi(dCardDatasID)
-	if err != nil {
-		return userdata.Card{}, nil, fmt.Errorf("bad d_card_datas_id %q: %w", dCardDatasID, ErrBadRequest)
-	}
-	cards, err := users.Cards(u.ID)
+	cards, err := memberCards(store, users, u)
 	if err != nil {
 		return userdata.Card{}, nil, err
 	}
-	for _, c := range cards {
-		if c.CardDatasID == id {
-			if card := store.CardData(id); card != nil {
-				return c, card, nil
-			}
-			break
+	if c, ok := matchOwnedCard(cards, dCardDatasID); ok {
+		if card := store.CardData(c.CardDatasID); card != nil {
+			return c, card, nil
 		}
 	}
-	return userdata.Card{}, nil, fmt.Errorf("user %d does not own card %d: %w", u.ID, id, ErrBadRequest)
+	return userdata.Card{}, nil, fmt.Errorf("user %d does not own card %q: %w", u.ID, dCardDatasID, ErrBadRequest)
+}
+
+// memberCards is u's cards without the ones the client cannot show (see
+// gamedata.Store.IsMemberCard) or that are not in the masterdata.
+func memberCards(store *gamedata.Store, users userdata.Store, u *userdata.User) ([]userdata.Card, error) {
+	cards, err := users.Cards(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := cards[:0]
+	for _, c := range cards {
+		if card := store.CardData(c.CardDatasID); card != nil && store.IsMemberCard(card) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// matchOwnedCard finds the card whose d_card_datas_id is id. A client that
+// still holds the ids of the old server (the card_datas id as text) is
+// matched by card_datas id.
+func matchOwnedCard(cards []userdata.Card, id string) (userdata.Card, bool) {
+	for _, c := range cards {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	if n, err := strconv.Atoi(id); err == nil {
+		for _, c := range cards {
+			if c.CardDatasID == n {
+				return c, true
+			}
+		}
+	}
+	return userdata.Card{}, false
 }
 
 // itemCount is how many of itemID u holds (unexpired stacks).

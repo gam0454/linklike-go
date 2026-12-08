@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -167,6 +168,9 @@ func Global(cfg Config, next http.Handler) http.Handler {
 			logRequestAndResponse(cfg, r, reqBody, rec.body.Bytes(), rec.statusCode())
 			rec.flush()
 		}()
+		if cfg.DumpResponse && serveOverride(rec, r) {
+			return
+		}
 		next.ServeHTTP(rec, r)
 	})
 }
@@ -195,6 +199,7 @@ func logRequestAndResponse(cfg Config, r *http.Request, reqBody, resBody []byte,
 	}
 
 	if cfg.DumpResponse {
+		appendRequestLog(r, reqBody, resBody, status)
 		var pretty bytes.Buffer
 		if err := json.Indent(&pretty, resBody, "", "  "); err != nil {
 			log.Printf("response dump skipped (not JSON): %v", err)
@@ -203,6 +208,44 @@ func logRequestAndResponse(cfg Config, r *http.Request, reqBody, resBody []byte,
 		}
 	}
 	fmt.Println("====================================================")
+}
+
+// serveOverride is a debugging aid: when ./debug_override/<path>.json
+// exists (the URL path after /v1/ with "/" as "_", e.g.
+// rhythm_game_home.json), its content is sent as the response instead of
+// the server's own, for every player. It is read on each request, so files
+// can be swapped while the server runs.
+func serveOverride(w http.ResponseWriter, r *http.Request) bool {
+	name := strings.ReplaceAll(strings.TrimPrefix(r.URL.Path, "/v1/"), "/", "_") + ".json"
+	body, err := os.ReadFile(filepath.Join("debug_override", name))
+	if err != nil {
+		return false
+	}
+	log.Printf("debug_override: %s answered from %s", r.URL.Path, name)
+	w.Header().Set("Content-Type", "application/json; charset=UTF-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body)
+	return true
+}
+
+// appendRequestLog adds one line per request to ./requests.log (time,
+// status, method, path, response size, request body up to 2 KB), so the
+// order of calls can be read back after a client problem.
+func appendRequestLog(r *http.Request, reqBody, resBody []byte, status int) {
+	if len(reqBody) > 2048 {
+		reqBody = append(reqBody[:2048:2048], "..."...)
+	}
+	line := fmt.Sprintf("%s %d %s %s res=%dB req=%s\n",
+		time.Now().Format("2006-01-02 15:04:05.000"), status, r.Method, r.URL.RequestURI(), len(resBody), reqBody)
+	f, err := os.OpenFile("requests.log", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		log.Printf("request log failed: %v", err)
+		return
+	}
+	defer f.Close()
+	if _, err := f.WriteString(line); err != nil {
+		log.Printf("request log failed: %v", err)
+	}
 }
 
 // Recover turns panics into 500 responses with the game's error body.

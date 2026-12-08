@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -67,7 +68,7 @@ func (s *ProfileService) userByPlayerID(api, playerID string) (*userdata.User, e
 
 // profileInfo builds u's ProfileInfo (also used for home/get_home).
 func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) {
-	cards, err := s.users.Cards(u.ID)
+	cards, err := memberCards(s.store, s.users, u)
 	if err != nil {
 		return dto.ProfileInfo{}, err
 	}
@@ -83,9 +84,14 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	if err != nil {
 		return dto.ProfileInfo{}, err
 	}
+	// The player's fan level is the sum of the member fan levels (as on the
+	// official server: 43 for members at 2+6+2+7+2+3+2+6+6+3+4). The stored
+	// users.fan_level (1111 from the old server) made the profile screen hang.
+	var fanLevel int64
 	fanLevels := []dto.FanLevelInfo{}
 	for _, id := range s.fan.Characters() {
 		f := fans[id]
+		fanLevel += int64(f.MemberLevel)
 		fanLevels = append(fanLevels, dto.FanLevelInfo{
 			CharacterID:     id,
 			DSeasonFanLevel: int64(f.SeasonLevel),
@@ -95,9 +101,9 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	return dto.ProfileInfo{
 		PlayerName:                      u.Name,
 		UserType:                        enums.UserTypeRegisterd,
-		ProfileIconPartsInfo:            "",
-		ProfileCardPartsInfo:            "",
-		FanLevel:                        int64(u.FanLevel),
+		ProfileIconPartsInfo:            emptyPartsInfo,
+		ProfileCardPartsInfo:            emptyPartsInfo,
+		FanLevel:                        fanLevel,
 		IsBirthdayChangeable:            false, // Birthday stays the zero time, 0001-01-01T00:00:00Z
 		EntryTime:                       u.CreatedAt,
 		PlayerID:                        u.PlayerID,
@@ -115,33 +121,65 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	}, nil
 }
 
-// friendCardInfo lists u's friend cards, school idol stage first. A card no
-// longer owned is left out.
+// friendCardInfo lists u's friend cards, school idol stage first. The
+// official server always sends both (the friend card screen hangs without
+// them), so a type that is unset, or set to a card no longer owned, shows
+// the default card.
 func (s *ProfileService) friendCardInfo(u *userdata.User, cards []userdata.Card, fans map[int]CharacterFan) ([]dto.ProfileInfoFriendCardInfoInner, error) {
 	set, err := s.users.FriendCards(u.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := []dto.ProfileInfoFriendCardInfoInner{}
-	for _, t := range []enums.FollowCardType{enums.FollowCardTypeSchoolIdolStage, enums.FollowCardTypeRhythmGame} {
-		id, ok := set[int(t)]
-		if !ok {
-			continue
-		}
-		for _, c := range cards {
-			if c.CardDatasID != id {
-				continue
-			}
-			if card := s.store.CardData(id); card != nil {
-				out = append(out, dto.ProfileInfoFriendCardInfoInner{
-					CardType:     &t,
-					UserCardInfo: userCardData(s.store, card, c, fanOf(fans, card.CharactersID)),
-				})
-			}
-			break
+	byID := make(map[int]userdata.Card, len(cards))
+	for _, c := range cards {
+		if s.store.CardData(c.CardDatasID) != nil {
+			byID[c.CardDatasID] = c
 		}
 	}
+	def, err := s.defaultFriendCard(u, byID)
+	if err != nil {
+		return nil, err
+	}
+	out := []dto.ProfileInfoFriendCardInfoInner{}
+	for _, t := range []enums.FollowCardType{enums.FollowCardTypeSchoolIdolStage, enums.FollowCardTypeRhythmGame} {
+		c, ok := byID[set[int(t)]]
+		if !ok {
+			if c, ok = byID[def]; !ok {
+				continue // owns no card at all
+			}
+		}
+		card := s.store.CardData(c.CardDatasID)
+		out = append(out, dto.ProfileInfoFriendCardInfoInner{
+			CardType:     &t,
+			UserCardInfo: userCardData(s.store, card, c, fanOf(fans, card.CharactersID)),
+		})
+	}
 	return out, nil
+}
+
+// defaultFriendCard is the friend card shown when none is set: the first
+// card of the lowest-numbered deck, else the owned card with the lowest id
+// (0 if u owns none).
+func (s *ProfileService) defaultFriendCard(u *userdata.User, owned map[int]userdata.Card) (int, error) {
+	decks, err := s.users.Decks(u.ID)
+	if err != nil {
+		return 0, err
+	}
+	slices.SortFunc(decks, func(a, b userdata.Deck) int { return a.DeckNo - b.DeckNo })
+	for _, d := range decks {
+		for _, c := range d.Cards {
+			if _, ok := owned[c.CardDatasID]; ok {
+				return c.CardDatasID, nil
+			}
+		}
+	}
+	best := 0
+	for id := range owned {
+		if best == 0 || id < best {
+			best = id
+		}
+	}
+	return best, nil
 }
 
 // GetFanLevelInfo is profile/get_fan_level_info for req.PlayerID: per
@@ -239,7 +277,7 @@ func (s *ProfileService) GetFanLevelRanking(u *userdata.User, req *dto.ProfileGe
 			Rank:                 i + 1,
 			PlayerID:             r.PlayerID,
 			PlayerName:           r.Name,
-			ProfileIconPartsInfo: "",
+			ProfileIconPartsInfo: emptyPartsInfo,
 			MemberFanLevel:       int64(s.store.MemberFanLevel(r.MemberExp)),
 		}
 		if i > 0 && e.MemberFanLevel == rankings[i-1].MemberFanLevel {
@@ -271,21 +309,33 @@ func (s *ProfileService) GetMyDesignIconList(u *userdata.User) (dto.ProfileGetMy
 	return dto.ProfileGetMyDesignIconListResponse{MyDesignList: list}, err
 }
 
-// myDesignList returns u's designs of type t. is_setting stays false until
-// set_profile_card / set_profile_icon (choosing the design to show) exist.
+// unquoteParts undoes the extra JSON string quoting the client puts around
+// the parts of a new design ("\"{}\"" -> "{}"); the official server returns
+// the bare object. Anything else is kept as it is.
+func unquoteParts(parts string) string {
+	var inner string
+	if len(parts) >= 2 && parts[0] == '"' && json.Unmarshal([]byte(parts), &inner) == nil {
+		return inner
+	}
+	return parts
+}
+
+// myDesignList returns u's designs of type t. The official server always
+// marks one design as in use (the profile edit screen hangs without one);
+// until set_profile_card / set_profile_icon exist that is the oldest.
 func (s *ProfileService) myDesignList(u *userdata.User, t enums.MyDesignType) ([]dto.MyDesignInfo, error) {
 	designs, err := s.users.MyDesigns(u.ID, int(t))
 	if err != nil {
 		return nil, err
 	}
 	list := make([]dto.MyDesignInfo, 0, len(designs))
-	for _, d := range designs {
+	for i, d := range designs {
 		list = append(list, dto.MyDesignInfo{
 			DProfileMyDesignsID: d.ID,
 			MyDesignType:        enums.MyDesignType(d.Type),
-			MyDesignPartsInfo:   d.PartsInfo,
+			MyDesignPartsInfo:   unquoteParts(d.PartsInfo),
 			MyDesignName:        d.Name,
-			IsSetting:           false,
+			IsSetting:           i == 0,
 		})
 	}
 	return list, nil
@@ -308,7 +358,7 @@ func (s *ProfileService) SetMyDesignIcon(u *userdata.User, req *dto.ProfileSetMy
 // saveMyDesign creates a design of type t when id is empty, otherwise
 // overwrites u's design id (which must exist and be of type t).
 func (s *ProfileService) saveMyDesign(u *userdata.User, t enums.MyDesignType, id, partsInfo, name string) error {
-	d := &userdata.MyDesign{ID: id, Type: int(t), PartsInfo: partsInfo, Name: name}
+	d := &userdata.MyDesign{ID: id, Type: int(t), PartsInfo: unquoteParts(partsInfo), Name: name}
 	if d.ID == "" {
 		d.ID = util.NewUUID()
 		return s.users.CreateMyDesign(u.ID, d)
@@ -333,3 +383,9 @@ func (s *ProfileService) SetName(u *userdata.User, req *dto.ProfileSetNameReques
 	}
 	return dto.ProfileSetNameResponse{Result: true}, nil
 }
+
+// emptyPartsInfo is the parts info of a player without a chosen design:
+// the official server sends an empty JSON string (`""`), not an empty
+// value. The client parses parts info as JSON, and the profile screen hangs
+// on "".
+const emptyPartsInfo = `""`
