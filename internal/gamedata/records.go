@@ -417,6 +417,34 @@ type MusicScoreRewardDatasRecord struct {
 
 // MusicLevelsRecord is musiclevels.tsv: the music mastery experience needed
 // for each mastery level. TotalExp is the experience from level 1.
+// ChaptersRecord is chapters.tsv: one chapter (a limited period with its own
+// chapter point missions).
+type ChaptersRecord struct {
+	ID           int
+	ChapterName  string
+	StartTime    time.Time
+	EndTime      time.Time
+	MissionGroup int
+}
+
+// ChapterMissionCategorysRecord is chaptermissioncategorys.tsv. LimitPoint
+// is the most chapter points the category can give (0 = no limit).
+type ChapterMissionCategorysRecord struct {
+	ID                         int
+	CategoryID                 int
+	ChapterMissionCategoryName string
+	LimitPoint                 int64
+}
+
+// ChapterRanksRecord is chapterranks.tsv: the rank reached at RequirePoint
+// chapter points.
+type ChapterRanksRecord struct {
+	ID              int
+	ChapterRankName string
+	RequirePoint    int64
+	RewardIconFrame int
+}
+
 // TutorialsRecord is one tutorial (tutorials.tsv); only the id is used.
 type TutorialsRecord struct {
 	ID int

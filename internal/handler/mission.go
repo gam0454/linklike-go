@@ -10,5 +10,6 @@ import (
 
 func registerMission(mux *http.ServeMux, store *gamedata.Store, users userdata.Store) {
 	s := service.NewMissionService(store, users)
+	mux.HandleFunc("POST /v1/beginner_mission/get_list", noBodyAs(userRequired, s.GetBeginnerList))
 	mux.HandleFunc("POST /v1/step_up_beginner_mission/get_list", noBodyAs(userRequired, s.GetStepUpBeginnerList))
 }

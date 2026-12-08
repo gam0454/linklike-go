@@ -17,3 +17,13 @@ const (
 
 // Valid reports whether e is one of the defined values.
 func (e MissionType) Valid() bool { return oneOf(int(e), 1, 2, 3, 4, 5, 91, 92, 93, 94) }
+
+// BeginnerMissionStatus is a beginner mission's state in
+// beginner_mission/get_list.
+type BeginnerMissionStatus int
+
+const (
+	BeginnerMissionStatusNotAchieved BeginnerMissionStatus = 0
+	BeginnerMissionStatusNotReceived BeginnerMissionStatus = 1 // achieved, reward not taken
+	BeginnerMissionStatusCompleted   BeginnerMissionStatus = 2
+)

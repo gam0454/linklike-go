@@ -159,6 +159,18 @@ var migrations = []string{
 		friend_card_id         TEXT    NOT NULL,
 		started_at             INTEGER NOT NULL
 	);`,
+	`CREATE TABLE user_chapter_points (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		chapter_id  INTEGER NOT NULL,
+		category_id INTEGER NOT NULL,
+		point       INTEGER NOT NULL,
+		PRIMARY KEY (user_id, chapter_id, category_id)
+	);`,
+	`CREATE TABLE user_mission_banners (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		mission_type INTEGER NOT NULL,
+		PRIMARY KEY (user_id, mission_type)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -753,6 +765,55 @@ func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
 		out[m.MissionID] = m
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MissionBanners(userID int64) (map[int]bool, error) {
+	rows, err := s.db.Query(`SELECT mission_type FROM user_mission_banners WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]bool)
+	for rows.Next() {
+		var t int
+		if err := rows.Scan(&t); err != nil {
+			return nil, err
+		}
+		out[t] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ReceiveMissionBanner(userID int64, missionType int) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO user_mission_banners (user_id, mission_type) VALUES (?, ?)`, userID, missionType)
+	return err
+}
+
+func (s *SQLiteStore) ChapterPoints(userID int64, chapterID int) (map[int]int64, error) {
+	rows, err := s.db.Query(`SELECT category_id, point FROM user_chapter_points
+		WHERE user_id = ? AND chapter_id = ?`, userID, chapterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]int64)
+	for rows.Next() {
+		var cat int
+		var pt int64
+		if err := rows.Scan(&cat, &pt); err != nil {
+			return nil, err
+		}
+		out[cat] = pt
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddChapterPoint(userID int64, chapterID, categoryID int, point int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_chapter_points (user_id, chapter_id, category_id, point)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, chapter_id, category_id) DO UPDATE SET point = point + excluded.point`,
+		userID, chapterID, categoryID, point)
+	return err
 }
 
 func (s *SQLiteStore) StartLive(userID int64, l *Live) error {

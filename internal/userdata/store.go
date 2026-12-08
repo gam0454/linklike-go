@@ -286,6 +286,20 @@ type Store interface {
 	// without progress are absent.
 	Missions(userID int64) (map[int]Mission, error)
 
+	// MissionBanners returns the mission types (enums.MissionType) whose
+	// beginner mission banner reward the user has received.
+	MissionBanners(userID int64) (map[int]bool, error)
+	// ReceiveMissionBanner records the banner reward of missionType as
+	// received; receiving it again is not an error.
+	ReceiveMissionBanner(userID int64, missionType int) error
+
+	// ChapterPoints returns the user's chapter points in chapterID by
+	// mission category id; categories without points are absent.
+	ChapterPoints(userID int64, chapterID int) (map[int]int64, error)
+	// AddChapterPoint adds point to the user's points in one category of a
+	// chapter (the caller applies the category's limit).
+	AddChapterPoint(userID int64, chapterID, categoryID int, point int64) error
+
 	// StartLive records l as the user's live in progress, replacing any
 	// unfinished one.
 	StartLive(userID int64, l *Live) error

@@ -27,7 +27,10 @@ type Store struct {
 	musicScoreRewards     map[[2]int]*MusicScoreRewardsRecord // by {series, type}
 	MusicLevels           []MusicLevelsRecord                 // by TotalExp
 	Tutorials             []TutorialsRecord                   // file order
-	cardLevels            map[[2]int]*CardLevelsRecord        // by {level table, level}
+	Chapters              *OrderedMap[int, *ChaptersRecord]
+	ChapterCategories     []ChapterMissionCategorysRecord // by CategoryID
+	ChapterRanks          []ChapterRanksRecord            // by RequirePoint
+	cardLevels            map[[2]int]*CardLevelsRecord    // by {level table, level}
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -144,6 +147,17 @@ func Load(masterDir, dbPath string) (*Store, error) {
 	if s.Tutorials, err = LoadMaster[TutorialsRecord](masterDir, "tutorials.tsv"); err != nil {
 		return nil, err
 	}
+	if s.Chapters, err = loadOrdered(masterDir, "chapters.tsv", func(r *ChaptersRecord) int { return r.ID }); err != nil {
+		return nil, err
+	}
+	if s.ChapterCategories, err = LoadMaster[ChapterMissionCategorysRecord](masterDir, "chaptermissioncategorys.tsv"); err != nil {
+		return nil, err
+	}
+	sort.Slice(s.ChapterCategories, func(i, j int) bool { return s.ChapterCategories[i].CategoryID < s.ChapterCategories[j].CategoryID })
+	if s.ChapterRanks, err = LoadMaster[ChapterRanksRecord](masterDir, "chapterranks.tsv"); err != nil {
+		return nil, err
+	}
+	sort.Slice(s.ChapterRanks, func(i, j int) bool { return s.ChapterRanks[i].RequirePoint < s.ChapterRanks[j].RequirePoint })
 	if s.Missions, err = loadOrdered(masterDir, "missions.tsv", func(r *MissionsRecord) int { return r.ID }); err != nil {
 		return nil, err
 	}
@@ -198,6 +212,40 @@ func (s *Store) Character(id int) *CharactersRecord {
 
 // CurrentSeason returns the season whose [StartTime, EndTime] contains t (the
 // latest-starting one if several do), or nil.
+// CurrentChapter is the chapter running at t; when none is, the latest one
+// that has started (the masterdata may be older than the clock), or nil.
+func (s *Store) CurrentChapter(t time.Time) *ChaptersRecord {
+	var running, latest *ChaptersRecord
+	for _, c := range s.Chapters.Values() {
+		if t.Before(c.StartTime) {
+			continue
+		}
+		if latest == nil || c.StartTime.After(latest.StartTime) {
+			latest = c
+		}
+		if !t.After(c.EndTime) && (running == nil || c.StartTime.After(running.StartTime)) {
+			running = c
+		}
+	}
+	if running != nil {
+		return running
+	}
+	return latest
+}
+
+// ChapterRank is the highest rank reached with point chapter points, and
+// whether it is the last rank; nil when no rank is reached.
+func (s *Store) ChapterRank(point int64) (*ChapterRanksRecord, bool) {
+	var rank *ChapterRanksRecord
+	for i := range s.ChapterRanks {
+		if s.ChapterRanks[i].RequirePoint > point {
+			break
+		}
+		rank = &s.ChapterRanks[i]
+	}
+	return rank, rank != nil && rank == &s.ChapterRanks[len(s.ChapterRanks)-1]
+}
+
 func (s *Store) CurrentSeason(t time.Time) *SeasonsRecord {
 	var cur *SeasonsRecord
 	for _, se := range s.Seasons.Values() {

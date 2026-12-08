@@ -38,3 +38,43 @@ func (s *MissionService) GetStepUpBeginnerList(u *userdata.User) (dto.StepUpBegi
 	}
 	return dto.StepUpBeginnerMissionGetListResponse{StepUpMissionList: out}, nil
 }
+
+// beginnerMissionTypes are the beginner mission tabs, in display order.
+var beginnerMissionTypes = []enums.MissionType{
+	enums.MissionTypeBeginnerMissionSchoolConectStory,
+	enums.MissionTypeBeginnerMissionSchoolStage,
+	enums.MissionTypeBeginnerMissionCustom,
+}
+
+// GetBeginnerList returns the beginner missions (missions.tsv types 91-93,
+// one category each, in sort order) with u's progress, and whether u took
+// each category's banner reward.
+func (s *MissionService) GetBeginnerList(u *userdata.User) (dto.BeginnerMissionGetListResponse, error) {
+	progress, err := s.users.Missions(u.ID)
+	if err != nil {
+		return dto.BeginnerMissionGetListResponse{}, err
+	}
+	banners, err := s.users.MissionBanners(u.ID)
+	if err != nil {
+		return dto.BeginnerMissionGetListResponse{}, err
+	}
+	out := make([]dto.BeginnerMissionCategory, 0, len(beginnerMissionTypes))
+	for _, t := range beginnerMissionTypes {
+		missions := s.store.MissionsOfType(int(t))
+		list := make([]dto.BeginnerMissionInfo, 0, len(missions))
+		for _, m := range missions {
+			p := progress[m.ID]
+			achieved := min(p.AchievedNum, m.MissionConditionNum)
+			status := enums.BeginnerMissionStatusNotAchieved
+			switch {
+			case p.Received:
+				status = enums.BeginnerMissionStatusCompleted
+			case achieved >= m.MissionConditionNum:
+				status = enums.BeginnerMissionStatusNotReceived
+			}
+			list = append(list, dto.BeginnerMissionInfo{MissionID: m.ID, AchievedNum: achieved, Status: status})
+		}
+		out = append(out, dto.BeginnerMissionCategory{MissionType: t, IsReceived: banners[int(t)], MissionList: list})
+	}
+	return dto.BeginnerMissionGetListResponse{MissionCategoryList: out}, nil
+}
