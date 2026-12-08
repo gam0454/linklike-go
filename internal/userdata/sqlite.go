@@ -1023,6 +1023,27 @@ func (s *SQLiteStore) MissionBanners(userID int64) (map[int]bool, error) {
 	return out, rows.Err()
 }
 
+func (s *SQLiteStore) ReceiveMission(userID int64, missionID int, items []Item) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE user_missions SET received = 1 WHERE user_id = ? AND mission_id = ? AND received = 0`, userID, missionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("mission %d: no reward to take: %w", missionID, ErrNotEnough)
+	}
+	for i := range items {
+		if err := addItem(tx, userID, &items[i]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 func (s *SQLiteStore) ReceiveMissionBanner(userID int64, missionType int) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO user_mission_banners (user_id, mission_type) VALUES (?, ?)`, userID, missionType)
 	return err

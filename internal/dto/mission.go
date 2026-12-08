@@ -17,6 +17,14 @@ type StepUpBeginnerMissionGetListResponse struct {
 	StepUpMissionList []StepUpBeginnerMission `json:"step_up_mission_list"`
 }
 
+type StepUpBeginnerMissionSetRewardRequest struct {
+	MissionID int `json:"mission_id"`
+}
+
+type StepUpBeginnerMissionSetRewardResponse struct {
+	ReceivedRewardList []RhythmGameReward `json:"received_reward_list"`
+}
+
 type BeginnerMissionInfo struct {
 	MissionID   int                         `json:"mission_id"`
 	AchievedNum int64                       `json:"achieved_num"`

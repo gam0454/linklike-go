@@ -2,12 +2,14 @@ package service
 
 import (
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
 
+	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
@@ -198,5 +200,65 @@ func TestNotifyAutoDeck(t *testing.T) {
 	}
 	if got[94009].AchievedNum != 1 || got[94001].AchievedNum != 0 {
 		t.Fatalf("missions = %+v", got)
+	}
+}
+
+func TestSetStepUpBeginnerReward(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.db")
+	users, err := userdata.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
+	store.Missions.Put(94001, &gamedata.MissionsRecord{ID: 94001, MissionType: 94, MissionConditionNum: 1})
+	store.Missions.Put(94002, &gamedata.MissionsRecord{ID: 94002, MissionType: 94, MissionConditionNum: 5})
+	store.Missions.Put(10010001, &gamedata.MissionsRecord{ID: 10010001, MissionType: 1, MissionConditionNum: 1})
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000})
+	store.Items.Put(3006001, &gamedata.ItemsRecord{ID: 3006001})
+	store.MissionRewards = map[int][]gamedata.MissionRewardsRecord{94001: {
+		{MissionsID: 94001, RewardCategory: 2, RewardType: 3, ItemsID: 3004000, RewardNum: 50000},
+		{MissionsID: 94001, RewardCategory: 2, RewardType: 1, ItemsID: 3006001, RewardNum: 50},
+	}}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO user_missions VALUES (1, 94001, 1, 0), (1, 94002, 2, 0), (1, 10010001, 1, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	s := NewMissionService(store, users)
+	set := func(id int) (dto.StepUpBeginnerMissionSetRewardResponse, error) {
+		return s.SetStepUpBeginnerReward(u, &dto.StepUpBeginnerMissionSetRewardRequest{MissionID: id})
+	}
+
+	// Not achieved, wrong type, unknown.
+	for _, id := range []int{94002, 10010001, 1} {
+		if _, err := set(id); !errors.Is(err, ErrBadRequest) {
+			t.Fatalf("mission %d: %v", id, err)
+		}
+	}
+	r, err := set(94001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := r.ReceivedRewardList; len(l) != 2 || l[0].RewardItemID != 3004000 || l[0].RewardNum != 50000 || l[1].RewardType != 1 {
+		t.Fatalf("rewards = %+v", l)
+	}
+	if n, _ := itemCount(users, u, 3004000); n != 50000 {
+		t.Fatalf("style pt = %d", n)
+	}
+	if m, _ := users.Missions(u.ID); !m[94001].Received {
+		t.Fatalf("missions = %+v", m)
+	}
+	if _, err := set(94001); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("twice: %v", err)
 	}
 }

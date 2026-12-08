@@ -1,12 +1,16 @@
 package service
 
 import (
+	"errors"
+	"fmt"
+	"log"
 	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
+	"link-like-lovelive/internal/util"
 )
 
 type MissionService struct {
@@ -214,6 +218,54 @@ func (s *MissionService) GetStepUpBeginnerList(u *userdata.User) (dto.StepUpBegi
 		})
 	}
 	return dto.StepUpBeginnerMissionGetListResponse{StepUpMissionList: out}, nil
+}
+
+// SetStepUpBeginnerReward takes the reward of an achieved step-up beginner
+// mission: its missionrewards.tsv items are granted and listed.
+func (s *MissionService) SetStepUpBeginnerReward(u *userdata.User, req *dto.StepUpBeginnerMissionSetRewardRequest) (dto.StepUpBeginnerMissionSetRewardResponse, error) {
+	m, ok := s.store.Missions.Get(req.MissionID)
+	if !ok || m.MissionType != int(enums.MissionTypeStepUpBeginnerMissionRhythmGame) {
+		return dto.StepUpBeginnerMissionSetRewardResponse{}, fmt.Errorf("mission %d is not a step-up beginner mission: %w", req.MissionID, ErrBadRequest)
+	}
+	rewards, err := s.receive(u, m)
+	if err != nil {
+		return dto.StepUpBeginnerMissionSetRewardResponse{}, err
+	}
+	return dto.StepUpBeginnerMissionSetRewardResponse{ReceivedRewardList: rewards}, nil
+}
+
+// receive takes the reward of mission m, which u must have achieved and not
+// yet taken: its item rewards (missionrewards.tsv) are granted, and
+// returned as listed to the client.
+func (s *MissionService) receive(u *userdata.User, m *gamedata.MissionsRecord) ([]dto.RhythmGameReward, error) {
+	progress, err := s.users.Missions(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	if p := progress[m.ID]; p.Received || p.AchievedNum < m.MissionConditionNum {
+		return nil, fmt.Errorf("mission %d: progress %d/%d, received %v: %w", m.ID, p.AchievedNum, m.MissionConditionNum, p.Received, ErrBadRequest)
+	}
+	rewards := []dto.RhythmGameReward{}
+	var items []userdata.Item
+	for _, r := range s.store.MissionRewards[m.ID] {
+		if r.RewardCategory != int(enums.MissionRewardTypeItems) {
+			continue
+		}
+		if _, ok := s.store.Items.Get(r.ItemsID); !ok {
+			log.Printf("mission %d: reward item %d is not in items.tsv; not granted", m.ID, r.ItemsID)
+			continue
+		}
+		rewards = append(rewards, dto.RhythmGameReward{RewardType: enums.ItemType(r.RewardType), RewardItemID: r.ItemsID, RewardNum: int(r.RewardNum)})
+		items = append(items, userdata.Item{ID: util.NewUUID(), ItemID: r.ItemsID, Num: int(r.RewardNum)})
+	}
+	err = s.users.ReceiveMission(u.ID, m.ID, items)
+	if errors.Is(err, userdata.ErrNotEnough) {
+		return nil, fmt.Errorf("%v: %w", err, ErrBadRequest)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return rewards, nil
 }
 
 // beginnerMissionTypes are the beginner mission tabs, in display order.

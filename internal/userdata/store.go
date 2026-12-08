@@ -344,6 +344,10 @@ type Store interface {
 	// chapter (the caller applies the category's limit).
 	AddChapterPoint(userID int64, chapterID, categoryID int, point int64) error
 
+	// ReceiveMission marks the user's reward of missionID as taken and
+	// grants items (as AddItem), in one transaction. ErrNotEnough if it was
+	// already taken or the user has no progress on it.
+	ReceiveMission(userID int64, missionID int, items []Item) error
 	// AddMissionProgress adds delta to the user's progress on missionID.
 	AddMissionProgress(userID int64, missionID int, delta int64) error
 
