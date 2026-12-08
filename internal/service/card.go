@@ -162,17 +162,23 @@ func (s *CardService) CheckStyleLevelUp(u *userdata.User, req *dto.CheckStyleLev
 // ownedCard finds u's card by its d_card_datas_id; ErrBadRequest if u does
 // not own it.
 func (s *CardService) ownedCard(u *userdata.User, dCardDatasID string) (userdata.Card, *gamedata.CardDatasRecord, error) {
+	return findOwnedCard(s.store, s.users, u, dCardDatasID)
+}
+
+// findOwnedCard finds u's card by its d_card_datas_id; ErrBadRequest if u
+// does not own it.
+func findOwnedCard(store *gamedata.Store, users userdata.Store, u *userdata.User, dCardDatasID string) (userdata.Card, *gamedata.CardDatasRecord, error) {
 	id, err := strconv.Atoi(dCardDatasID)
 	if err != nil {
 		return userdata.Card{}, nil, fmt.Errorf("bad d_card_datas_id %q: %w", dCardDatasID, ErrBadRequest)
 	}
-	cards, err := s.users.Cards(u.ID)
+	cards, err := users.Cards(u.ID)
 	if err != nil {
 		return userdata.Card{}, nil, err
 	}
 	for _, c := range cards {
 		if c.CardDatasID == id {
-			if card := s.store.CardData(id); card != nil {
+			if card := store.CardData(id); card != nil {
 				return c, card, nil
 			}
 			break

@@ -177,6 +177,12 @@ var migrations = []string{
 		pickup_at  INTEGER NOT NULL,
 		PRIMARY KEY (user_id, frame_id)
 	);`,
+	`CREATE TABLE user_friend_cards (
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		card_type     INTEGER NOT NULL,
+		card_datas_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, card_type)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -771,6 +777,43 @@ func (s *SQLiteStore) Missions(userID int64) (map[int]Mission, error) {
 		out[m.MissionID] = m
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) FriendCards(userID int64) (map[int]int, error) {
+	rows, err := s.db.Query(`SELECT card_type, card_datas_id FROM user_friend_cards WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[int]int)
+	for rows.Next() {
+		var t, id int
+		if err := rows.Scan(&t, &id); err != nil {
+			return nil, err
+		}
+		out[t] = id
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SetFriendCards(userID int64, cards map[int]int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for t, id := range cards {
+		if id == 0 {
+			_, err = tx.Exec(`DELETE FROM user_friend_cards WHERE user_id = ? AND card_type = ?`, userID, t)
+		} else {
+			_, err = tx.Exec(`INSERT INTO user_friend_cards (user_id, card_type, card_datas_id) VALUES (?, ?, ?)
+				ON CONFLICT (user_id, card_type) DO UPDATE SET card_datas_id = excluded.card_datas_id`, userID, t, id)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) IconFrames(userID int64) ([]IconFrame, error) {

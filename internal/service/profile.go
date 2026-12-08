@@ -78,6 +78,10 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	if err != nil {
 		return dto.ProfileInfo{}, err
 	}
+	friendCards, err := s.friendCardInfo(u, cards, fans)
+	if err != nil {
+		return dto.ProfileInfo{}, err
+	}
 	fanLevels := []dto.FanLevelInfo{}
 	for _, id := range s.fan.Characters() {
 		f := fans[id]
@@ -106,8 +110,37 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 		StandardLiveMaxNum:              profileStandardLiveMaxNum,
 		GradeLiveSeriesTopClearRankList: []dto.GradeLiveSeriesTopClearRank{},
 		FanLevelList:                    fanLevels,
-		FriendCardInfo:                  []dto.ProfileInfoFriendCardInfoInner{},
+		FriendCardInfo:                  friendCards,
 	}, nil
+}
+
+// friendCardInfo lists u's friend cards, school idol stage first. A card no
+// longer owned is left out.
+func (s *ProfileService) friendCardInfo(u *userdata.User, cards []userdata.Card, fans map[int]CharacterFan) ([]dto.ProfileInfoFriendCardInfoInner, error) {
+	set, err := s.users.FriendCards(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []dto.ProfileInfoFriendCardInfoInner{}
+	for _, t := range []enums.FollowCardType{enums.FollowCardTypeSchoolIdolStage, enums.FollowCardTypeRhythmGame} {
+		id, ok := set[int(t)]
+		if !ok {
+			continue
+		}
+		for _, c := range cards {
+			if c.CardDatasID != id {
+				continue
+			}
+			if card := s.store.CardData(id); card != nil {
+				out = append(out, dto.ProfileInfoFriendCardInfoInner{
+					CardType:     &t,
+					UserCardInfo: userCardData(s.store, card, c, fanOf(fans, card.CharactersID)),
+				})
+			}
+			break
+		}
+	}
+	return out, nil
 }
 
 // GetFanLevelInfo is profile/get_fan_level_info for req.PlayerID: per

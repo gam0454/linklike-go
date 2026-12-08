@@ -292,6 +292,13 @@ type Store interface {
 	// without progress are absent.
 	Missions(userID int64) (map[int]Mission, error)
 
+	// FriendCards returns the user's friend cards (card_datas id) by
+	// enums.FollowCardType; unset types are absent.
+	FriendCards(userID int64) (map[int]int, error)
+	// SetFriendCards sets the friend card of each type in cards, in one
+	// transaction; card id 0 unsets that type.
+	SetFriendCards(userID int64, cards map[int]int) error
+
 	// IconFrames returns the user's profile icon frames, oldest first.
 	IconFrames(userID int64) ([]IconFrame, error)
 	// AddIconFrame gives the user a frame (iconframe.tsv id); owning it
