@@ -171,3 +171,32 @@ func TestMissionGetList(t *testing.T) {
 		t.Fatalf("main = %+v", l)
 	}
 }
+
+func TestNotifyAutoDeck(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := fanTestStore()
+	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
+	store.Missions.Put(94009, &gamedata.MissionsRecord{ID: 94009, MissionType: 94, MissionConditionType: 113, MissionConditionNum: 1})
+	store.Missions.Put(94001, &gamedata.MissionsRecord{ID: 94001, MissionType: 94, MissionConditionType: 1, MissionConditionNum: 1})
+	s := NewCardService(store, users, NewFanLevelService(store, users))
+	for range 2 {
+		if _, err := s.NotifyAutoDeck(u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := users.Missions(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[94009].AchievedNum != 1 || got[94001].AchievedNum != 0 {
+		t.Fatalf("missions = %+v", got)
+	}
+}

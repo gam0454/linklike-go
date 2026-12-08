@@ -38,6 +38,7 @@ const (
 	MissionConditionGetUniqueCardCount       MissionConditionType = 20
 	MissionConditionTotalStyleLevel          MissionConditionType = 30
 	MissionConditionMemberFanLevel           MissionConditionType = 60
+	MissionConditionUsingAutoOrganization    MissionConditionType = 113
 	MissionConditionHomeWallpaperChange      MissionConditionType = 120
 	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121
 	MissionConditionChangeClockDesign        MissionConditionType = 122
