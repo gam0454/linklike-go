@@ -122,7 +122,8 @@ func NewOutQuestLiveService(store *gamedata.Store, users userdata.Store) *OutQue
 }
 
 // GetStaminaRecoveryInfo describes the stamina recovery screen: u's
-// stamina, u's charge tickets and the SIsCa prices with today's count.
+// stamina, u's charge tickets and daily tickets and the SIsCa prices with
+// today's count.
 func (s *OutQuestLiveService) GetStaminaRecoveryInfo(u *userdata.User) (dto.GetStaminaRecoveryInfoResponse, error) {
 	now := time.Now()
 	st, err := currentStamina(s.users, u, now)
@@ -141,6 +142,13 @@ func (s *OutQuestLiveService) GetStaminaRecoveryInfo(u *userdata.User) (dto.GetS
 		}
 		list = append(list, dto.OutQuestLiveStaminaRecoveryItem{DItemDatasID: it.ID, ItemID: it.ItemID, ItemNum: int64(it.Num), LimitDateTime: it.LimitDateTime})
 	}
+	// The daily tickets, which the client tells by their empty
+	// d_item_datas_id (StaminaHealType.Daily).
+	daily, err := currentDailyTicket(s.users, u, now)
+	if err != nil {
+		return dto.GetStaminaRecoveryInfoResponse{}, err
+	}
+	list = append(list, dto.OutQuestLiveStaminaRecoveryItem{ItemID: dailyTicketItemID, ItemNum: daily.Num})
 	return dto.GetStaminaRecoveryInfoResponse{
 		UserStamina:          staminaDTO(st),
 		ItemList:             list,

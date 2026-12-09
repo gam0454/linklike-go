@@ -347,6 +347,19 @@ var migrations = []string{
 		jewel_recovery_day   TEXT    NOT NULL DEFAULT '',
 		jewel_recovery_count INTEGER NOT NULL DEFAULT 0
 	);`,
+	// 25: daily live tickets and dream live cards.
+	`CREATE TABLE user_daily_tickets (
+		user_id        INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		day            TEXT    NOT NULL,
+		num            INTEGER NOT NULL,
+		recovery_count INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE TABLE user_dream_cards (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		stage_id    INTEGER NOT NULL,
+		received_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, stage_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2199,7 +2212,7 @@ func (s *SQLiteStore) DeleteQuestLive(userID int64) error {
 	return err
 }
 
-func (s *SQLiteStore) FinishQuest(userID int64, live *QuestLive, stage QuestStage, stamina *Stamina, g *Grant) error {
+func (s *SQLiteStore) FinishQuest(userID int64, live *QuestLive, stage QuestStage, cost QuestCost, g *Grant) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -2221,8 +2234,19 @@ func (s *SQLiteStore) FinishQuest(userID int64, live *QuestLive, stage QuestStag
 		stage.BestPlayReport, stage.PlayCount); err != nil {
 		return err
 	}
-	if stamina != nil {
-		if err := setStamina(tx, userID, stamina); err != nil {
+	if cost.Stamina != nil {
+		if err := setStamina(tx, userID, cost.Stamina); err != nil {
+			return err
+		}
+	}
+	if cost.Daily != nil {
+		if err := setDailyTicket(tx, userID, cost.Daily); err != nil {
+			return err
+		}
+	}
+	now := time.Now()
+	for id, n := range cost.Items {
+		if err := spendItem(tx, userID, id, n, now); err != nil {
 			return err
 		}
 	}
@@ -2238,7 +2262,7 @@ func setStamina(tx *sql.Tx, userID int64, st *Stamina) error {
 	return err
 }
 
-func (s *SQLiteStore) RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64) error {
+func (s *SQLiteStore) RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64, daily *DailyTicket) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -2255,6 +2279,88 @@ func (s *SQLiteStore) RecoverStamina(userID int64, st Stamina, jewel int64, item
 	}
 	if err := setStamina(tx, userID, &st); err != nil {
 		return err
+	}
+	if daily != nil {
+		if err := setDailyTicket(tx, userID, daily); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func setDailyTicket(tx *sql.Tx, userID int64, t *DailyTicket) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO user_daily_tickets (user_id, day, num, recovery_count) VALUES (?, ?, ?, ?)`,
+		userID, t.Day, t.Num, t.RecoveryCount)
+	return err
+}
+
+func (s *SQLiteStore) DailyTicket(userID int64) (*DailyTicket, error) {
+	var t DailyTicket
+	err := s.db.QueryRow(`SELECT day, num, recovery_count FROM user_daily_tickets WHERE user_id = ?`, userID).
+		Scan(&t.Day, &t.Num, &t.RecoveryCount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+func (s *SQLiteStore) SetDailyTicket(userID int64, t DailyTicket, jewel int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := spendJewel(tx, userID, jewel, 0); err != nil {
+		return err
+	}
+	if err := setDailyTicket(tx, userID, &t); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) DreamCards(userID int64) (map[int]bool, error) {
+	rows, err := s.db.Query(`SELECT stage_id FROM user_dream_cards WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ReceiveDreamCard(userID int64, stageID int, g *Grant, limitBreakCard, limitBreak int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO user_dream_cards (user_id, stage_id, received_at) VALUES (?, ?, ?)`,
+		userID, stageID, ms(time.Now()))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	if limitBreakCard != 0 {
+		if _, err := tx.Exec(`UPDATE user_cards SET limit_break_times = MAX(limit_break_times, ?) WHERE user_id = ? AND card_datas_id = ?`,
+			limitBreak, userID, limitBreakCard); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

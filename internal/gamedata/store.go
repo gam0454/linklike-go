@@ -75,8 +75,18 @@ type Store struct {
 	AreaReleaseConditions  map[int][]QuestAreaReleaseConditionsRecord // by area
 	StageReleaseConditions map[int][]QuestLiveReleaseConditionsRecord // by stage
 	QuestSections          map[int][]QuestSectionsRecord              // by stage, in id order
-	GachaCampaigns         []GachaCampaignsRecord                     // in id order
-	ExchangePointConverts  []ExchangePointConvertRecord               // in id order
+
+	// Daily and dream lives, and the grades.
+	DailySeries            *OrderedMap[int, *DailyQuestSeriesRecord]
+	DailyStages            *OrderedMap[int, *DailyQuestStagesRecord]
+	DailyReleaseConditions map[int][]DailyLiveReleaseConditionsRecord // by stage
+	DreamSeries            *OrderedMap[int, *DreamQuestSeriesRecord]
+	DreamStages            *OrderedMap[int, *DreamQuestStagesRecord]
+	DreamReleaseConditions map[int][]DreamLiveReleaseConditionsRecord // by stage, in id order
+	Grades                 *OrderedMap[int, *GradeRecord]
+	GradeSteps             map[int]GradeDatasRecord     // by grade num
+	GachaCampaigns         []GachaCampaignsRecord       // in id order
+	ExchangePointConverts  []ExchangePointConvertRecord // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -250,6 +260,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadDecks(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadDailyDream(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadQuests(masterDir); err != nil {

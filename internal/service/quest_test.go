@@ -210,7 +210,7 @@ func TestStaminaRecovery(t *testing.T) {
 	now := time.Now()
 	setStamina := func(n int64, at time.Time) {
 		t.Helper()
-		if err := users.FinishQuest(u.ID, nil, userdata.QuestStage{QuestType: questTypeStandard, StageID: 101}, &userdata.Stamina{Now: n, UpdatedAt: at}, nil); err != nil {
+		if err := users.FinishQuest(u.ID, nil, userdata.QuestStage{QuestType: questTypeStandard, StageID: 101}, userdata.QuestCost{Stamina: &userdata.Stamina{Now: n, UpdatedAt: at}}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -244,7 +244,7 @@ func TestStaminaRecovery(t *testing.T) {
 	}
 
 	// SIsCa: 3 x 50 + 75, each +100.
-	if err := users.FinishQuest(u.ID, nil, userdata.QuestStage{QuestType: questTypeStandard, StageID: 101}, nil, &userdata.Grant{JewelFree: 290}); err != nil {
+	if err := users.FinishQuest(u.ID, nil, userdata.QuestStage{QuestType: questTypeStandard, StageID: 101}, userdata.QuestCost{}, &userdata.Grant{JewelFree: 290}); err != nil {
 		t.Fatal(err)
 	}
 	four := int64(4)
@@ -272,7 +272,8 @@ func TestStaminaRecovery(t *testing.T) {
 	if err := users.AddItem(u.ID, &userdata.Item{ID: "t", ItemID: 3001002, Num: 7}); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ = NewOutQuestLiveService(q.store, users).GetStaminaRecoveryInfo(u); len(info.ItemList) != 1 || info.ItemList[0].ItemNum != 7 {
+	if info, _ = NewOutQuestLiveService(q.store, users).GetStaminaRecoveryInfo(u); len(info.ItemList) != 2 || info.ItemList[0].ItemNum != 7 ||
+		info.ItemList[1] != (dto.OutQuestLiveStaminaRecoveryItem{ItemID: dailyTicketItemID, ItemNum: dailyTicketMax}) {
 		t.Fatalf("recovery items = %+v", info.ItemList)
 	}
 	r, err = q.RecoveryStamina(u, &dto.RecoveryStaminaRequest{UseRecoveryType: useRecoveryItem, UseItemList: []dto.StaminaRecoveryItem{{ItemID: 3001002, ItemNum: 7}}})

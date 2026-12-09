@@ -199,6 +199,23 @@ type Stamina struct {
 	JewelRecoveryCount int
 }
 
+// DailyTicket is the user's daily live tickets: Num left as of game day
+// Day, and RecoveryCount bought that day.
+type DailyTicket struct {
+	Day           string
+	Num           int64
+	RecoveryCount int
+}
+
+// QuestCost is what a school idol stage live spends: Stamina and Daily
+// are the user's stamina and daily tickets after it (unchanged when nil),
+// Items the items it uses up.
+type QuestCost struct {
+	Stamina *Stamina
+	Daily   *DailyTicket
+	Items   map[int]int64
+}
+
 // QuestStage is the user's record of a school idol stage of quest type
 // QuestType: its stars (0-3), its best love with the music and play
 // report of that live, and how many times it was played.
@@ -650,15 +667,30 @@ type Store interface {
 	// also marks the user's live finished with live's Result and
 	// PlayReport (ErrNotFound if the user's live is not live.ID or is
 	// already finished).
-	// Stamina is set to stamina when not nil.
-	FinishQuest(userID int64, live *QuestLive, stage QuestStage, stamina *Stamina, g *Grant) error
+	// cost is applied too: stamina and daily tickets set when not nil,
+	// items spent (ErrNotEnough if the user has too few).
+	FinishQuest(userID int64, live *QuestLive, stage QuestStage, cost QuestCost, g *Grant) error
 	// Stamina returns the user's stored stamina; nil if it was never
 	// changed.
 	Stamina(userID int64) (*Stamina, error)
 	// RecoverStamina spends jewel SIsCa (free first) and items, and sets the
-	// user's stamina to st, in one transaction. ErrNotEnough if the user
-	// has too few.
-	RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64) error
+	// user's stamina to st (and daily tickets to daily when not nil), in one
+	// transaction. ErrNotEnough if the user has too few.
+	RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64, daily *DailyTicket) error
+	// DailyTicket returns the user's stored daily live tickets; nil if
+	// they were never changed.
+	DailyTicket(userID int64) (*DailyTicket, error)
+	// SetDailyTicket spends jewel SIsCa (free first) and sets the user's
+	// daily live tickets to t, in one transaction. ErrNotEnough if the
+	// user has too few SIsCa.
+	SetDailyTicket(userID int64, t DailyTicket, jewel int64) error
+	// DreamCards returns the dream live stages whose card the user got.
+	DreamCards(userID int64) (map[int]bool, error)
+	// ReceiveDreamCard marks the card of dream stage stageID got and gives
+	// it, in one transaction: g's cards are added, and the user's card
+	// limitBreakCard is raised to at least limitBreak limit breaks.
+	// ErrNotFound if it was already got.
+	ReceiveDreamCard(userID int64, stageID int, g *Grant, limitBreakCard, limitBreak int) error
 	// GachaUser returns the user's gacha state.
 	GachaUser(userID int64) (*GachaUser, error)
 	// ExchangeGachaPoint spends price exchange points of pointID on
