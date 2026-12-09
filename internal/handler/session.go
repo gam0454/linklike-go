@@ -34,10 +34,10 @@ func writeNoUser(w http.ResponseWriter, r *http.Request) {
 // account for an unknown id) and attaches it to the request context.
 //
 // After the handler ran it rewrites the per-player response headers (name,
-// fan_level, jewels, presentbox_count; not on pre-login requests, which carry none) from the
-// saved data, so they reflect what the request
-// changed. That works because middleware.Global buffers the whole response
-// and only sends the headers afterwards.
+// fan_level, jewels, presentbox_count, user_stamina; not on pre-login
+// requests, which carry none) from the saved data, so they reflect what the
+// request changed. That works because middleware.Global buffers the whole
+// response and only sends the headers afterwards.
 func withUser(sessions *service.SessionService, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		deviceID := r.Header.Get(deviceIDHeader)
@@ -56,6 +56,11 @@ func withUser(sessions *service.SessionService, next http.Handler) http.Handler 
 		if deviceID != "" && !middleware.IsPreLogin(r) {
 			if u, err := sessions.Lookup(deviceID); err == nil && u != nil {
 				setUserHeaders(w.Header(), u)
+				if st, err := sessions.StaminaHeader(u); err == nil {
+					w.Header()["user_stamina"] = []string{st}
+				} else {
+					log.Printf("stamina of user %d: %v", u.ID, err)
+				}
 				if n, err := sessions.PresentCount(u); err == nil {
 					w.Header()["presentbox_count"] = []string{strconv.Itoa(n)}
 				} else {

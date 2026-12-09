@@ -1,31 +1,152 @@
 package service
 
 import (
+	"time"
+
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
 
-// Stamina is not saved or spent yet: every player is always at full
-// stamina, matching the user_stamina header the middleware sends (100/100).
+// School idol stage stamina (プレイPt., per the fan wiki): lives spend it
+// (a stage's use_num on a clear, as the official server does on
+// set_finish) and it recovers 1 every 6 minutes up to the max: 100 plus
+// one per プレイPt.上限アップ held. SIsCa (40 times a game day, 100 each,
+// at rising prices) and the charge tickets recover it past the max, up
+// to 999.
 const (
-	staminaMax   = 100
-	staminaLimit = 999 // most stamina a player can hold above the max (guess)
+	staminaBase          = 100
+	staminaLimit         = 999
+	staminaRecoverEvery  = 6 * time.Minute
+	staminaMaxUpItemID   = 3001100
+	staminaItemCategory  = 3 // items.tsv category of the charge tickets
+	staminaJewelEffect   = 100
+	staminaJewelMaxTimes = 40
 )
 
-type OutQuestLiveService struct{}
+// staminaJewelPrices is the SIsCa price of a recovery by how many were
+// bought that game day (the price holds up to jewel_st_recovery_count_limit).
+var staminaJewelPrices = []dto.StaminaUseJewelSetting{
+	{JewelStRecoveryCountLimit: 3, Price: 50, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 6, Price: 75, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 10, Price: 100, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 15, Price: 150, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 20, Price: 200, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 25, Price: 250, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 30, Price: 300, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: 35, Price: 350, EffectValue: staminaJewelEffect},
+	{JewelStRecoveryCountLimit: staminaJewelMaxTimes, Price: 400, EffectValue: staminaJewelEffect},
+}
 
-func NewOutQuestLiveService() *OutQuestLiveService { return &OutQuestLiveService{} }
+// staminaJewelPrice is the price of the nth (from 1) recovery of a day.
+func staminaJewelPrice(n int) int64 {
+	for _, p := range staminaJewelPrices {
+		if int64(n) <= p.JewelStRecoveryCountLimit {
+			return p.Price
+		}
+	}
+	return staminaJewelPrices[len(staminaJewelPrices)-1].Price
+}
 
-// GetStaminaRecoveryInfo describes the stamina recovery screen: full
-// stamina (no recovery pending), no recovery items (items.tsv has none) and
-// no jewel recovery offered.
+// staminaState is a player's stamina at some time with their max.
+type staminaState struct {
+	userdata.Stamina
+	Max int64
+}
+
+// currentStamina is u's stamina at now: the stored value (the max if it was
+// never changed) plus what recovered since, and the SIsCa recoveries of
+// today.
+func currentStamina(users userdata.Store, u *userdata.User, now time.Time) (staminaState, error) {
+	up, err := itemCount(users, u, staminaMaxUpItemID)
+	if err != nil {
+		return staminaState{}, err
+	}
+	out := staminaState{Max: staminaBase + up}
+	st, err := users.Stamina(u.ID)
+	if err != nil {
+		return staminaState{}, err
+	}
+	if st == nil {
+		out.Now = out.Max
+	} else {
+		out.Stamina = *st
+	}
+	if out.Now < out.Max && !out.UpdatedAt.IsZero() {
+		if k := int64(now.Sub(out.UpdatedAt) / staminaRecoverEvery); k > 0 {
+			out.Now = min(out.Now+k, out.Max)
+			out.UpdatedAt = out.UpdatedAt.Add(time.Duration(k) * staminaRecoverEvery)
+		}
+	}
+	if today := gameDayOf(now); out.JewelRecoveryDay != today {
+		out.JewelRecoveryDay, out.JewelRecoveryCount = today, 0
+	}
+	return out, nil
+}
+
+// spent is st after spending n at now. Recovery counts from now if st was
+// full; otherwise the time already toward the next point is kept.
+func (st staminaState) spent(n int64, now time.Time) userdata.Stamina {
+	out := st.Stamina
+	if out.Now >= st.Max || out.UpdatedAt.IsZero() {
+		out.UpdatedAt = now
+	}
+	out.Now = max(out.Now-n, 0)
+	return out
+}
+
+func gameDayOf(t time.Time) string {
+	day, _ := gameDay(t)
+	return day
+}
+
+// staminaDTO is st as the client gets it: stamina_recovery_time is when
+// its recovery counts from (null if it was never changed); the client adds
+// what recovered since.
+func staminaDTO(st staminaState) dto.UserStamina {
+	out := dto.UserStamina{StaminaNow: st.Now, StaminaMax: st.Max}
+	if !st.UpdatedAt.IsZero() {
+		t := st.UpdatedAt
+		out.StaminaRecoveryTime = &t
+	}
+	return out
+}
+
+type OutQuestLiveService struct {
+	store *gamedata.Store
+	users userdata.Store
+}
+
+func NewOutQuestLiveService(store *gamedata.Store, users userdata.Store) *OutQuestLiveService {
+	return &OutQuestLiveService{store: store, users: users}
+}
+
+// GetStaminaRecoveryInfo describes the stamina recovery screen: u's
+// stamina, u's charge tickets and the SIsCa prices with today's count.
 func (s *OutQuestLiveService) GetStaminaRecoveryInfo(u *userdata.User) (dto.GetStaminaRecoveryInfoResponse, error) {
+	now := time.Now()
+	st, err := currentStamina(s.users, u, now)
+	if err != nil {
+		return dto.GetStaminaRecoveryInfoResponse{}, err
+	}
+	items, err := s.users.Items(u.ID)
+	if err != nil {
+		return dto.GetStaminaRecoveryInfoResponse{}, err
+	}
+	list := []dto.OutQuestLiveStaminaRecoveryItem{}
+	for _, it := range items {
+		rec, ok := s.store.Items.Get(it.ItemID)
+		if !ok || rec.ItemCategory != staminaItemCategory || it.Num <= 0 || (it.LimitDateTime != nil && !it.LimitDateTime.After(now)) {
+			continue
+		}
+		list = append(list, dto.OutQuestLiveStaminaRecoveryItem{DItemDatasID: it.ID, ItemID: it.ItemID, ItemNum: int64(it.Num), LimitDateTime: it.LimitDateTime})
+	}
 	return dto.GetStaminaRecoveryInfoResponse{
-		UserStamina:          dto.UserStamina{StaminaNow: staminaMax, StaminaMax: staminaMax},
-		ItemList:             []dto.OutQuestLiveStaminaRecoveryItem{},
-		UseJewelSettings:     []dto.StaminaUseJewelSetting{},
-		JewelStRecoveryCount: 0,
+		UserStamina:          staminaDTO(st),
+		ItemList:             list,
+		UseJewelSettings:     staminaJewelPrices,
+		JewelStRecoveryCount: int64(st.JewelRecoveryCount),
 		StaminaLimit:         staminaLimit,
-		MaxStRecoveryCount:   0,
+		MaxStRecoveryCount:   staminaJewelMaxTimes,
 	}, nil
 }

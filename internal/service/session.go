@@ -2,9 +2,11 @@ package service
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
@@ -33,6 +35,16 @@ type SessionService struct {
 
 func NewSessionService(store *gamedata.Store, users userdata.Store) *SessionService {
 	return &SessionService{store: store, users: users}
+}
+
+// StaminaHeader is u's stamina as the user_stamina header (JSON).
+func (s *SessionService) StaminaHeader(u *userdata.User) (string, error) {
+	st, err := currentStamina(s.users, u, time.Now())
+	if err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(staminaDTO(st))
+	return string(b), err
 }
 
 // Lookup returns the user with this device id, or nil if there is none.

@@ -25,7 +25,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerCard(mux, store, users, fan)
 	registerItem(mux, store, users)
 	registerMission(mux, store, users)
-	registerOutQuestLive(mux)
+	registerOutQuestLive(mux, store, users, fan)
 	registerChapter(mux, store, users)
 	registerCollection(mux, store, users)
 	registerFollow(mux, store, users)

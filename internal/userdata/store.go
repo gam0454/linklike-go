@@ -189,6 +189,48 @@ type Grant struct {
 	JewelFree int64
 }
 
+// Stamina is the user's stored school idol stage stamina: Now as of
+// UpdatedAt (the time its recovery counts from), and how many times it was
+// recovered with SIsCa on game day JewelRecoveryDay.
+type Stamina struct {
+	Now                int64
+	UpdatedAt          time.Time
+	JewelRecoveryDay   string
+	JewelRecoveryCount int
+}
+
+// QuestStage is the user's record of a school idol stage of quest type
+// QuestType: its stars (0-3), its best love with the music and play
+// report of that live, and how many times it was played.
+type QuestStage struct {
+	QuestType       int
+	StageID         int
+	ClearStatus     int
+	BestLove        int64
+	BestLoveMusicID int
+	BestPlayReport  string
+	PlayCount       int
+}
+
+// QuestLive is the user's school idol stage live: set up by
+// set_live_setting, started by set_start and, once finished, holding the
+// get_result response (Result, JSON) and the play report.
+type QuestLive struct {
+	ID                 string
+	QuestType          int
+	StageID            int
+	MusicID            int
+	IsChallenge        bool
+	DeckID             string
+	RentalDeckID       int
+	FriendCardPlayerID string
+	FriendCardID       string
+	StartedAt          *time.Time
+	Finished           bool
+	Result             string
+	PlayReport         string
+}
+
 // StageDeck is a school idol stage deck of generation GenerationsID.
 // Cards are its slots (slot_no is the member position), by slot.
 type StageDeck struct {
@@ -591,6 +633,32 @@ type Store interface {
 	// DeleteStageDeck deletes the user's stage deck deckID; ErrNotFound if
 	// there is none.
 	DeleteStageDeck(userID int64, deckID string) error
+	// QuestStages returns the user's records of the stages of questType,
+	// by stage id.
+	QuestStages(userID int64, questType int) (map[int]QuestStage, error)
+	// QuestLive returns the user's school idol stage live; ErrNotFound if
+	// there is none.
+	QuestLive(userID int64) (*QuestLive, error)
+	// SetQuestLive replaces the user's school idol stage live with l.
+	SetQuestLive(userID int64, l *QuestLive) error
+	// StartQuestLive marks the user's live id started at at; ErrNotFound
+	// if the user's live is not id.
+	StartQuestLive(userID int64, id string, at time.Time) error
+	// DeleteQuestLive drops the user's school idol stage live.
+	DeleteQuestLive(userID int64) error
+	// FinishQuest saves stage and grants g, in one transaction; with live,
+	// also marks the user's live finished with live's Result and
+	// PlayReport (ErrNotFound if the user's live is not live.ID or is
+	// already finished).
+	// Stamina is set to stamina when not nil.
+	FinishQuest(userID int64, live *QuestLive, stage QuestStage, stamina *Stamina, g *Grant) error
+	// Stamina returns the user's stored stamina; nil if it was never
+	// changed.
+	Stamina(userID int64) (*Stamina, error)
+	// RecoverStamina spends jewel SIsCa (free first) and items, and sets the
+	// user's stamina to st, in one transaction. ErrNotEnough if the user
+	// has too few.
+	RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64) error
 	// GachaUser returns the user's gacha state.
 	GachaUser(userID int64) (*GachaUser, error)
 	// ExchangeGachaPoint spends price exchange points of pointID on

@@ -94,18 +94,12 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 			Mental:    int64(params.Mental),
 			BeatPoint: int64(card.BeatPoint),
 		},
-		SkillList:     skills,
-		CharacterID:   card.CharactersID,
-		GenerationsID: card.CharactersID / 10,
-		SeriesType:    0,
-		CardSortOrder: 0,
-		CharacterBonus: dto.CharacterBonus{
-			CharacterID:           card.CharactersID,
-			MusicMasteryBonus:     12,
-			LoveCorrectionValue:   60,
-			MusicMasteryBonusList: []dto.MusicMasteryBonus{},
-			SeasonFanLevel:        int64(fan.SeasonLevel),
-		},
+		SkillList:        skills,
+		CharacterID:      card.CharactersID,
+		GenerationsID:    card.CharactersID / 10,
+		SeriesType:       0,
+		CardSortOrder:    0,
+		CharacterBonus:   characterBonus(card.CharactersID, fan),
 		IsEvolvePossible: next != nil && fan.MemberLevel >= requiredFanLv,
 		IsEvolveMax:      next == nil,
 		MemberFanLevel:   int64(fan.MemberLevel),
@@ -362,4 +356,16 @@ func (s *CardService) NotifyAutoDeck(u *userdata.User) (dto.Empty, error) {
 		return dto.Empty{}, err
 	}
 	return dto.Empty{}, nil
+}
+
+// characterBonus is a character's live bonuses for u. The music mastery
+// bonus and love correction are fixed (their source is not known yet).
+func characterBonus(characterID int, fan CharacterFan) dto.CharacterBonus {
+	return dto.CharacterBonus{
+		CharacterID:           characterID,
+		MusicMasteryBonus:     12,
+		LoveCorrectionValue:   60,
+		MusicMasteryBonusList: []dto.MusicMasteryBonus{},
+		SeasonFanLevel:        int64(fan.SeasonLevel),
+	}
 }

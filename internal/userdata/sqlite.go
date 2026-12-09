@@ -311,6 +311,42 @@ var migrations = []string{
 		side2    TEXT    NOT NULL DEFAULT '',
 		UNIQUE (deck_id, slot_no)
 	);`,
+	// 23: school idol stage records and the live in progress.
+	`CREATE TABLE user_quest_stages (
+		user_id            INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		quest_type         INTEGER NOT NULL,
+		stage_id           INTEGER NOT NULL,
+		clear_status       INTEGER NOT NULL DEFAULT 0,
+		best_love          INTEGER NOT NULL DEFAULT 0,
+		best_love_music_id INTEGER NOT NULL DEFAULT 0,
+		best_play_report   TEXT    NOT NULL DEFAULT '',
+		play_count         INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, quest_type, stage_id)
+	);
+	CREATE TABLE user_quest_lives (
+		user_id               INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		quest_live_id         TEXT    NOT NULL,
+		quest_type            INTEGER NOT NULL,
+		stage_id              INTEGER NOT NULL,
+		music_id              INTEGER NOT NULL,
+		is_challenge          INTEGER NOT NULL DEFAULT 0,
+		deck_id               TEXT    NOT NULL DEFAULT '',
+		rental_deck_id        INTEGER NOT NULL DEFAULT 0,
+		friend_card_player_id TEXT    NOT NULL DEFAULT '',
+		friend_card_id        TEXT    NOT NULL DEFAULT '',
+		started_at            INTEGER,
+		finished              INTEGER NOT NULL DEFAULT 0,
+		result                TEXT    NOT NULL DEFAULT '',
+		play_report           TEXT    NOT NULL DEFAULT ''
+	);`,
+	// 24: school idol stage stamina.
+	`CREATE TABLE user_stamina (
+		user_id              INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		stamina              INTEGER NOT NULL,
+		updated_at           INTEGER NOT NULL,
+		jewel_recovery_day   TEXT    NOT NULL DEFAULT '',
+		jewel_recovery_count INTEGER NOT NULL DEFAULT 0
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1925,24 +1961,8 @@ func (s *SQLiteStore) PurchaseGacha(userID int64, p *GachaPurchase) (int64, erro
 		return 0, err
 	}
 	defer tx.Rollback()
-	if p.Jewel > 0 || p.PaidJewel > 0 {
-		var free, apple, google int64
-		if err := tx.QueryRow(`SELECT jewel_free, jewel_paid_apple, jewel_paid_google FROM users WHERE id = ?`, userID).
-			Scan(&free, &apple, &google); err != nil {
-			return 0, err
-		}
-		if p.Jewel > free+apple+google || p.PaidJewel > apple+google || p.Jewel+p.PaidJewel > free+apple+google {
-			return 0, fmt.Errorf("SIsCa %d (paid %d): %w", p.Jewel, p.PaidJewel, ErrNotEnough)
-		}
-		paid := p.PaidJewel + max(p.Jewel-free, 0)
-		free -= min(p.Jewel, free)
-		fromApple := min(paid, apple)
-		apple -= fromApple
-		google -= paid - fromApple
-		if _, err := tx.Exec(`UPDATE users SET jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ? WHERE id = ?`,
-			free, apple, google, userID); err != nil {
-			return 0, err
-		}
+	if err := spendJewel(tx, userID, p.Jewel, p.PaidJewel); err != nil {
+		return 0, err
 	}
 	if p.TicketNum > 0 {
 		if err := spendItem(tx, userID, p.TicketItemID, p.TicketNum, time.Now()); err != nil {
@@ -2115,4 +2135,165 @@ func (s *SQLiteStore) DeleteStageDeck(userID int64, deckID string) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *SQLiteStore) QuestStages(userID int64, questType int) (map[int]QuestStage, error) {
+	rows, err := s.db.Query(`SELECT stage_id, clear_status, best_love, best_love_music_id, best_play_report, play_count
+		FROM user_quest_stages WHERE user_id = ? AND quest_type = ?`, userID, questType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]QuestStage{}
+	for rows.Next() {
+		q := QuestStage{QuestType: questType}
+		if err := rows.Scan(&q.StageID, &q.ClearStatus, &q.BestLove, &q.BestLoveMusicID, &q.BestPlayReport, &q.PlayCount); err != nil {
+			return nil, err
+		}
+		out[q.StageID] = q
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) QuestLive(userID int64) (*QuestLive, error) {
+	var l QuestLive
+	var started sql.NullInt64
+	err := s.db.QueryRow(`SELECT quest_live_id, quest_type, stage_id, music_id, is_challenge, deck_id, rental_deck_id,
+		friend_card_player_id, friend_card_id, started_at, finished, result, play_report
+		FROM user_quest_lives WHERE user_id = ?`, userID).
+		Scan(&l.ID, &l.QuestType, &l.StageID, &l.MusicID, &l.IsChallenge, &l.DeckID, &l.RentalDeckID,
+			&l.FriendCardPlayerID, &l.FriendCardID, &started, &l.Finished, &l.Result, &l.PlayReport)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	l.StartedAt = fromNullMS(started)
+	return &l, nil
+}
+
+func (s *SQLiteStore) SetQuestLive(userID int64, l *QuestLive) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO user_quest_lives (user_id, quest_live_id, quest_type, stage_id, music_id,
+		is_challenge, deck_id, rental_deck_id, friend_card_player_id, friend_card_id, started_at, finished, result, play_report)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, l.ID, l.QuestType, l.StageID, l.MusicID, l.IsChallenge, l.DeckID, l.RentalDeckID,
+		l.FriendCardPlayerID, l.FriendCardID, nullMS(l.StartedAt), l.Finished, l.Result, l.PlayReport)
+	return err
+}
+
+func (s *SQLiteStore) StartQuestLive(userID int64, id string, at time.Time) error {
+	res, err := s.db.Exec(`UPDATE user_quest_lives SET started_at = ? WHERE user_id = ? AND quest_live_id = ? AND finished = 0`,
+		ms(at), userID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeleteQuestLive(userID int64) error {
+	_, err := s.db.Exec(`DELETE FROM user_quest_lives WHERE user_id = ?`, userID)
+	return err
+}
+
+func (s *SQLiteStore) FinishQuest(userID int64, live *QuestLive, stage QuestStage, stamina *Stamina, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if live != nil {
+		res, err := tx.Exec(`UPDATE user_quest_lives SET finished = 1, result = ?, play_report = ?
+			WHERE user_id = ? AND quest_live_id = ? AND finished = 0`, live.Result, live.PlayReport, userID, live.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO user_quest_stages (user_id, quest_type, stage_id, clear_status, best_love,
+		best_love_music_id, best_play_report, play_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, stage.QuestType, stage.StageID, stage.ClearStatus, stage.BestLove, stage.BestLoveMusicID,
+		stage.BestPlayReport, stage.PlayCount); err != nil {
+		return err
+	}
+	if stamina != nil {
+		if err := setStamina(tx, userID, stamina); err != nil {
+			return err
+		}
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setStamina(tx *sql.Tx, userID int64, st *Stamina) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO user_stamina (user_id, stamina, updated_at, jewel_recovery_day, jewel_recovery_count)
+		VALUES (?, ?, ?, ?, ?)`, userID, st.Now, ms(st.UpdatedAt), st.JewelRecoveryDay, st.JewelRecoveryCount)
+	return err
+}
+
+func (s *SQLiteStore) RecoverStamina(userID int64, st Stamina, jewel int64, items map[int]int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := spendJewel(tx, userID, jewel, 0); err != nil {
+		return err
+	}
+	now := time.Now()
+	for id, n := range items {
+		if err := spendItem(tx, userID, id, n, now); err != nil {
+			return err
+		}
+	}
+	if err := setStamina(tx, userID, &st); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) Stamina(userID int64) (*Stamina, error) {
+	var st Stamina
+	var at int64
+	err := s.db.QueryRow(`SELECT stamina, updated_at, jewel_recovery_day, jewel_recovery_count FROM user_stamina WHERE user_id = ?`, userID).
+		Scan(&st.Now, &at, &st.JewelRecoveryDay, &st.JewelRecoveryCount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	st.UpdatedAt = fromMS(at)
+	return &st, nil
+}
+
+// spendJewel takes jewel SIsCa (free first, then paid) and paidJewel paid
+// SIsCa from the user; ErrNotEnough if the user has too few.
+func spendJewel(tx *sql.Tx, userID int64, jewel, paidJewel int64) error {
+	if jewel <= 0 && paidJewel <= 0 {
+		return nil
+	}
+	var free, apple, google int64
+	if err := tx.QueryRow(`SELECT jewel_free, jewel_paid_apple, jewel_paid_google FROM users WHERE id = ?`, userID).
+		Scan(&free, &apple, &google); err != nil {
+		return err
+	}
+	if jewel > free+apple+google || paidJewel > apple+google || jewel+paidJewel > free+apple+google {
+		return fmt.Errorf("SIsCa %d (paid %d): %w", jewel, paidJewel, ErrNotEnough)
+	}
+	paid := paidJewel + max(jewel-free, 0)
+	free -= min(jewel, free)
+	fromApple := min(paid, apple)
+	apple -= fromApple
+	google -= paid - fromApple
+	_, err := tx.Exec(`UPDATE users SET jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ? WHERE id = ?`,
+		free, apple, google, userID)
+	return err
 }

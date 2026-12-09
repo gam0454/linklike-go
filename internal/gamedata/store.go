@@ -53,24 +53,30 @@ type Store struct {
 	GrandPrixPointBonuses map[int][]GrandPrixPointBonusesRecord     // by grand prix id
 
 	// Gacha.
-	GachaSeries           *OrderedMap[int, *GachaSeriesRecord]
-	GachaPrices           map[int]*GachaPriceRecord            // by gacha series id
-	TicketOnlyGachas      map[int]*TicketOnlyGachasRecord      // by gacha series id
-	ExchangePointRates    []ExchangePointRateRecord            // in id order
-	GachaPrizes           map[int][]GachaPrizesRecord          // by gacha series id, in order id order
-	GachaPrizeDatas       map[int64][]GachaPrizeDatasRecord    // by gacha prize id, in order id order
-	LimitBreakMaterials   map[int]LimitBreakMaterialRateRecord // by card series id
-	FavoriteGifts         []CharacterFavoriteGiftsRecord
-	GachaPools            map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
-	SelectTickets         *OrderedMap[int, *SelectTicketSeriesRecord]
-	SelectTicketRates     []SelectTicketExchangeRateRecord // in id order
-	Generations           *OrderedMap[int, *GenerationsRecord]
-	DeckPositions         []DeckMemberPositionsRecord     // by generation, then order
-	RentalDecks           []RentalDecksRecord             // in id order
-	RentalDeckCards       map[int][]RentalDeckCardsRecord // by rental deck, in id order
-	RentalCards           map[int64]*RentalCardDatasRecord
-	GachaCampaigns        []GachaCampaignsRecord       // in id order
-	ExchangePointConverts []ExchangePointConvertRecord // in id order
+	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
+	GachaPrices         map[int]*GachaPriceRecord            // by gacha series id
+	TicketOnlyGachas    map[int]*TicketOnlyGachasRecord      // by gacha series id
+	ExchangePointRates  []ExchangePointRateRecord            // in id order
+	GachaPrizes         map[int][]GachaPrizesRecord          // by gacha series id, in order id order
+	GachaPrizeDatas     map[int64][]GachaPrizeDatasRecord    // by gacha prize id, in order id order
+	LimitBreakMaterials map[int]LimitBreakMaterialRateRecord // by card series id
+	FavoriteGifts       []CharacterFavoriteGiftsRecord
+	GachaPools          map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
+	SelectTickets       *OrderedMap[int, *SelectTicketSeriesRecord]
+	SelectTicketRates   []SelectTicketExchangeRateRecord // in id order
+	Generations         *OrderedMap[int, *GenerationsRecord]
+	DeckPositions       []DeckMemberPositionsRecord     // by generation, then order
+	RentalDecks         []RentalDecksRecord             // in id order
+	RentalDeckCards     map[int][]RentalDeckCardsRecord // by rental deck, in id order
+	RentalCards         map[int64]*RentalCardDatasRecord
+
+	StandardAreas          *OrderedMap[int, *StandardQuestAreasRecord]
+	StandardStages         *OrderedMap[int, *StandardQuestStagesRecord]
+	AreaReleaseConditions  map[int][]QuestAreaReleaseConditionsRecord // by area
+	StageReleaseConditions map[int][]QuestLiveReleaseConditionsRecord // by stage
+	QuestSections          map[int][]QuestSectionsRecord              // by stage, in id order
+	GachaCampaigns         []GachaCampaignsRecord                     // in id order
+	ExchangePointConverts  []ExchangePointConvertRecord               // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -244,6 +250,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadDecks(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadQuests(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadGacha(masterDir, dbPath); err != nil {
