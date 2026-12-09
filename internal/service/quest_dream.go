@@ -33,10 +33,6 @@ const (
 	// dreamCardSeriesOffset is a dream series id less its DR card's
 	// card series id (61031801 -> 1031801).
 	dreamCardSeriesOffset = 60000000
-
-	// userGradeNum is every player's grade (grade_num): grades are not
-	// played yet, so all are at the first step (ビギナー1).
-	userGradeNum = 1
 )
 
 // dreamState is what u's dream lives depend on.
@@ -47,6 +43,7 @@ type dreamState struct {
 	items   map[int]int64
 	cards   map[int]userdata.Card // by card series
 	got     map[int]bool          // stages whose card u got
+	grade   int                   // u's grade num
 	stages  map[int]userdata.QuestStage
 }
 
@@ -81,6 +78,9 @@ func (s *QuestService) dreamState(u *userdata.User, now time.Time) (*dreamState,
 		return nil, err
 	}
 	if d.stages, err = s.users.QuestStages(u.ID, questTypeDream); err != nil {
+		return nil, err
+	}
+	if d.grade, err = s.userGradeNum(u); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -158,9 +158,9 @@ func (d *dreamState) conditions(st *gamedata.DreamQuestStagesRecord, now time.Ti
 				}
 			}
 			out = append(out, dto.QuestDreamLiveCondition{
-				ConditionText: fmt.Sprintf("Gradeを%sまで上げよう", name), AchieveCount: userGradeNum, IsRelease: userGradeNum >= v,
+				ConditionText: fmt.Sprintf("Gradeを%sまで上げよう", name), AchieveCount: int64(d.grade), IsRelease: d.grade >= v,
 			})
-			met = met && userGradeNum >= v
+			met = met && d.grade >= v
 		case c.ConditionsType == dreamCondCardSeries:
 			if cardAt < 0 {
 				cardAt = len(out)

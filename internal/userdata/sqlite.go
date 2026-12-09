@@ -360,6 +360,19 @@ var migrations = []string{
 		received_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, stage_id)
 	);`,
+	// 26: Grade and Grade Quest.
+	`CREATE TABLE user_grade (
+		user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		total_point INTEGER NOT NULL DEFAULT 0,
+		run         TEXT    NOT NULL DEFAULT ''
+	);
+	CREATE TABLE user_grade_records (
+		user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		kind      INTEGER NOT NULL,
+		record_id INTEGER NOT NULL,
+		value     INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, kind, record_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2402,4 +2415,67 @@ func spendJewel(tx *sql.Tx, userID int64, jewel, paidJewel int64) error {
 	_, err := tx.Exec(`UPDATE users SET jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ? WHERE id = ?`,
 		free, apple, google, userID)
 	return err
+}
+
+func (s *SQLiteStore) Grade(userID int64) (*Grade, error) {
+	g := Grade{Records: map[int]map[int]int{}}
+	err := s.db.QueryRow(`SELECT total_point, run FROM user_grade WHERE user_id = ?`, userID).Scan(&g.TotalPoint, &g.Run)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT kind, record_id, value FROM user_grade_records WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var kind, id, v int
+		if err := rows.Scan(&kind, &id, &v); err != nil {
+			return nil, err
+		}
+		if g.Records[kind] == nil {
+			g.Records[kind] = map[int]int{}
+		}
+		g.Records[kind][id] = v
+	}
+	return &g, rows.Err()
+}
+
+func (s *SQLiteStore) SaveGrade(userID int64, live *QuestLive, addPoint int64, run *string, records []GradeRecord, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if live != nil {
+		res, err := tx.Exec(`UPDATE user_quest_lives SET finished = 1, result = ?, play_report = ?
+			WHERE user_id = ? AND quest_live_id = ? AND finished = 0`, live.Result, live.PlayReport, userID, live.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO user_grade (user_id) VALUES (?)`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE user_grade SET total_point = total_point + ? WHERE user_id = ?`, addPoint, userID); err != nil {
+		return err
+	}
+	if run != nil {
+		if _, err := tx.Exec(`UPDATE user_grade SET run = ? WHERE user_id = ?`, *run, userID); err != nil {
+			return err
+		}
+	}
+	for _, r := range records {
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO user_grade_records (user_id, kind, record_id, value) VALUES (?, ?, ?, ?)`,
+			userID, r.Kind, r.ID, r.Value); err != nil {
+			return err
+		}
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

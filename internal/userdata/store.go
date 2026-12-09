@@ -207,6 +207,23 @@ type DailyTicket struct {
 	RecoveryCount int
 }
 
+// Grade is the user's Grade: their total Grade Pt., their Grade Quest run
+// in progress (JSON kept by the service; "" when none) and their Grade
+// records by kind (see GradeRecord).
+type Grade struct {
+	TotalPoint int64
+	Run        string
+	Records    map[int]map[int]int // kind -> record id -> value
+}
+
+// GradeRecord is one of the user's Grade records: Kind says what ID is
+// (the service's grade record kinds) and Value what it holds.
+type GradeRecord struct {
+	Kind  int
+	ID    int
+	Value int
+}
+
 // QuestCost is what a school idol stage live spends: Stamina and Daily
 // are the user's stamina and daily tickets after it (unchanged when nil),
 // Items the items it uses up.
@@ -684,6 +701,13 @@ type Store interface {
 	// daily live tickets to t, in one transaction. ErrNotEnough if the
 	// user has too few SIsCa.
 	SetDailyTicket(userID int64, t DailyTicket, jewel int64) error
+	// Grade returns the user's Grade (zero values if never changed).
+	Grade(userID int64) (*Grade, error)
+	// SaveGrade adds addPoint Grade Pt., sets the run when run is not nil,
+	// saves records and grants g, in one transaction; with live, also marks
+	// the user's live finished as FinishQuest does (ErrNotFound if it is
+	// not the user's live or is already finished).
+	SaveGrade(userID int64, live *QuestLive, addPoint int64, run *string, records []GradeRecord, g *Grant) error
 	// DreamCards returns the dream live stages whose card the user got.
 	DreamCards(userID int64) (map[int]bool, error)
 	// ReceiveDreamCard marks the card of dream stage stageID got and gives

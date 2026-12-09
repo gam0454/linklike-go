@@ -70,8 +70,8 @@ const (
 
 // QuestService is the school idol stage (/v1/out_quest_live,
 // /v1/in_quest_live). Scores are worked out by the client; the server
-// keeps each stage's stars and best love and pays the drops. Stamina is
-// not tracked: lives cost nothing and stamina is always full.
+// keeps each stage's stars and best love, pays the drops and spends what
+// a clear costs (stamina, daily tickets or dream items).
 type QuestService struct {
 	store *gamedata.Store
 	users userdata.Store
@@ -186,16 +186,20 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 	if err != nil {
 		return dto.GetQuestTopResponse{}, err
 	}
+	grade, err := s.gradeDetail(u)
+	if err != nil {
+		return dto.GetQuestTopResponse{}, err
+	}
 	return dto.GetQuestTopResponse{
 		StandardLiveStatus:    liveStatusAvailable,
 		DailyLiveStatus:       liveStatusAvailable,
 		MusicLiveStatus:       liveStatusAvailable,
-		GradeLiveStatus:       liveStatusNoEntry,
+		GradeLiveStatus:       liveStatusAvailable,
 		GradeChallengeStatus:  liveStatusNoEntry,
 		DreamLiveStatus:       liveStatusAvailable,
 		StandardAreaSelect:    areas,
 		DreamLiveMemberSelect: dream,
-		GradeDetail:           dto.QuestGradeDetail{GradeNum: 1, GradeRewards: []dto.QuestGradeReward{}, Status: 1},
+		GradeDetail:           grade,
 		OpenCampaignIDList:    []int{},
 	}, nil
 }
@@ -207,7 +211,7 @@ func (s *QuestService) GetQuestList(u *userdata.User) (dto.GetQuestListResponse,
 		StandardLiveStatus: liveStatusAvailable,
 		DailyLiveStatus:    liveStatusAvailable,
 		MusicLiveStatus:    liveStatusAvailable,
-		GradeLiveStatus:    liveStatusNoEntry,
+		GradeLiveStatus:    liveStatusAvailable,
 		DreamLiveStatus:    liveStatusAvailable,
 		UserStamina:        st,
 		OpenCampaignIDList: []int{},
@@ -366,6 +370,11 @@ func (s *QuestService) SetLiveSetting(u *userdata.User, req *dto.SetLiveSettingR
 	if _, _, err := s.questCost(u, st, 1, now); err != nil {
 		return dto.GetLiveInfoResponse{}, err
 	}
+	if st.Type == questTypeGrade {
+		if err := s.gradeSetting(u, st, req.ResourceValue); err != nil {
+			return dto.GetLiveInfoResponse{}, err
+		}
+	}
 	if st.UseType == stageUseItem {
 		if n, err := itemCount(s.users, u, st.UseItem); err != nil {
 			return dto.GetLiveInfoResponse{}, err
@@ -462,6 +471,17 @@ func (s *QuestService) liveInfo(u *userdata.User, live *userdata.QuestLive, now 
 	}
 	for _, sec := range s.store.QuestSections[live.StageID] {
 		out.SectionSkillList = append(out.SectionSkillList, dto.SectionSkill{SectionNo: sec.SectionNo, SectionSkillsID: sec.SectionSkillsID})
+	}
+	if live.QuestType == questTypeGrade {
+		g, err := s.gradeState(u)
+		if err != nil {
+			return dto.GetLiveInfoResponse{}, err
+		}
+		out.GradeAddSkillList = []int64{}
+		if g.run != nil {
+			out.GradeRetryCount = max(gradeRetryMax-g.run.Retries, 0)
+			out.GradeAddSkillList = g.run.Skills
+		}
 	}
 	chars := make([]int, 0, len(fans))
 	for id := range fans {
@@ -560,6 +580,9 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	}
 	if love < 0 {
 		return dto.SetFinishResponse{}, fmt.Errorf("bad score %d: %w", love, ErrBadRequest)
+	}
+	if live.QuestType == questTypeGrade {
+		return s.gradeFinish(u, live, love, req.PlayReport)
 	}
 	st, err := s.questStage(live.QuestType, live.StageID)
 	if err != nil {
@@ -663,6 +686,17 @@ func (s *QuestService) GetResult(u *userdata.User, req *dto.QuestLiveIDRequest) 
 	if err != nil {
 		return dto.QuestGetResultResponse{}, err
 	}
+	if live.QuestType == questTypeGrade {
+		var d dto.GradeGetResultResponse
+		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+			return dto.QuestGetResultResponse{}, err
+		}
+		return dto.QuestGetResultResponse{
+			QuestLiveType: d.QuestLiveType, StageID: d.QuestStageID, QuestResult: d.QuestResult, ResultLove: d.ResultLove,
+			MusicID: live.MusicID, RewardList: []dto.QuestReward{}, PlayReport: d.PlayReport,
+			MastaryLevelBefore: 1, MastaryLevelAfter: 1,
+		}, nil
+	}
 	if live.QuestType == questTypeDream {
 		var d dto.DreamGetResultResponse
 		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
@@ -711,10 +745,16 @@ func (s *QuestService) SetRetire(u *userdata.User, req *dto.SetRetireRequest) (d
 	if err != nil {
 		return dto.SetRetireResponse{}, err
 	}
+	var refund int64
+	if live.QuestType == questTypeGrade {
+		if refund, err = s.gradeRetire(u); err != nil {
+			return dto.SetRetireResponse{}, err
+		}
+	}
 	if err := s.users.DeleteQuestLive(u.ID); err != nil {
 		return dto.SetRetireResponse{}, err
 	}
-	return dto.SetRetireResponse{QuestLiveType: int64(live.QuestType)}, nil
+	return dto.SetRetireResponse{QuestLiveType: int64(live.QuestType), ReturnResource: refund}, nil
 }
 
 // SkipQuest clears a fully starred standard or daily stage skip_count
@@ -726,8 +766,8 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 	if err != nil {
 		return dto.SkipQuestResponse{}, err
 	}
-	if st.Type == questTypeDream {
-		return dto.SkipQuestResponse{}, fmt.Errorf("dream stage %d cannot be skipped: %w", st.ID, ErrBadRequest)
+	if st.Type == questTypeDream || st.Type == questTypeGrade {
+		return dto.SkipQuestResponse{}, fmt.Errorf("stage %d of quest type %d cannot be skipped: %w", st.ID, st.Type, ErrBadRequest)
 	}
 	rec := stages[st.ID]
 	if rec.ClearStatus < st.starMax() {

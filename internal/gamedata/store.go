@@ -84,9 +84,24 @@ type Store struct {
 	DreamStages            *OrderedMap[int, *DreamQuestStagesRecord]
 	DreamReleaseConditions map[int][]DreamLiveReleaseConditionsRecord // by stage, in id order
 	Grades                 *OrderedMap[int, *GradeRecord]
-	GradeSteps             map[int]GradeDatasRecord     // by grade num
-	GachaCampaigns         []GachaCampaignsRecord       // in id order
-	ExchangePointConverts  []ExchangePointConvertRecord // in id order
+	GradeSteps             map[int]GradeDatasRecord // by grade num
+
+	// Grade Quest.
+	GradeSeasons          *OrderedMap[int, *GradeQuestSeasonRecord]
+	GradeSeasonConditions map[int][]GradeQuestSeasonReleaseCondRecord // by season
+	GradeSeries           *OrderedMap[int, *GradeQuestSeriesRecord]
+	GradeSeriesConditions map[int][]GradeQuestSeriesReleaseCondRecord // by series
+	GradeSquares          map[int][]GradeQuestSquareRecord            // by series, in id order
+	GradeSquareDatas      *OrderedMap[int, *GradeQuestSquareDatasRecord]
+	GradeStages           *OrderedMap[int, *GradeQuestStagesRecord]
+	GradeMissions         map[int][]GradeQuestRewardsRecord        // by series, in id order
+	GradeMissionRewards   map[int][]GradeQuestRewardsDatasRecord   // by mission, in id order
+	GradeLivePointBonuses map[int][]GradeQuestLivePointBonusRecord // by series, in id order
+	GradeRewards          *OrderedMap[int, *GradeRewardsRecord]
+	GradeRewardDatas      map[int][]GradeRewardDatasRecord // by grade reward, in id order
+	GradeAddSkills        map[int64]*GradeAddSkillsRecord
+	GachaCampaigns        []GachaCampaignsRecord       // in id order
+	ExchangePointConverts []ExchangePointConvertRecord // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -263,6 +278,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadDailyDream(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadGrade(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadQuests(masterDir); err != nil {

@@ -36,9 +36,11 @@ type questStage struct {
 	Scores         []int64 // love for each star
 	GainStylePoint int
 
-	standard *gamedata.StandardQuestStagesRecord
-	daily    *gamedata.DailyQuestStagesRecord
-	dream    *gamedata.DreamQuestStagesRecord
+	standard    *gamedata.StandardQuestStagesRecord
+	daily       *gamedata.DailyQuestStagesRecord
+	dream       *gamedata.DreamQuestStagesRecord
+	gradeSquare *gamedata.GradeQuestSquareDatasRecord
+	gradeStage  *gamedata.GradeQuestStagesRecord
 }
 
 // questStage is stage stageID of questType; ErrBadRequest if there is none.
@@ -74,6 +76,8 @@ func (s *QuestService) questStage(questType int, stageID int) (*questStage, erro
 				}, nil
 			}
 		}
+	case questTypeGrade:
+		return s.gradeQuestStage(stageID)
 	default:
 		return nil, fmt.Errorf("quest type %d is not supported: %w", questType, ErrBadRequest)
 	}
@@ -180,6 +184,10 @@ func (s *QuestService) openStage(u *userdata.User, questType int64, stageID int,
 			return nil, nil, err
 		}
 		open = ds.playable(st.dream, now)
+	case questTypeGrade:
+		if open, err = s.gradeStageOpen(u, st); err != nil {
+			return nil, nil, err
+		}
 	}
 	if !open {
 		return nil, nil, fmt.Errorf("stage %d of quest type %d is locked: %w", stageID, questType, ErrBadRequest)
