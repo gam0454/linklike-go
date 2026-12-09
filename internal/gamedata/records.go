@@ -788,3 +788,34 @@ type SelectTicketExchangeRateRecord struct {
 	StartTime            time.Time
 	EndTime              time.Time
 }
+
+// GachaCampaignsRecord is gachacampaigns.tsv: free plays (CampaignType 1)
+// of gachas GachaSeriesID1-5, single (ConsectiveTimesType 1) or 10-card
+// (2), PerDayCampaignTimes a day (ResetType 1) or in all.
+type GachaCampaignsRecord struct {
+	ID                  int
+	CampaignName        string
+	CampaignType        int
+	ConsectiveTimesType int
+	ResetType           int
+	PerDayCampaignTimes int
+	GachaSeriesID1      int64
+	GachaSeriesID2      int64
+	GachaSeriesID3      int64
+	GachaSeriesID4      int64
+	GachaSeriesID5      int64
+	StartTime           time.Time
+	EndTime             time.Time
+	MiniBannerPopID     int
+}
+
+// ExchangePointConvertRecord is exchangepointconvert.tsv: from ConvertTime
+// on, each exchange point ID left becomes ConvertItemQuantity of
+// ConvertItemID (an enums.ItemType ConvertItemType).
+type ExchangePointConvertRecord struct {
+	ID                  int
+	ConvertItemType     int
+	ConvertItemID       int
+	ConvertItemQuantity int
+	ConvertTime         time.Time
+}

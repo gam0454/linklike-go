@@ -28,25 +28,31 @@ const gachaHistoryDays = 90
 // GetSeriesList lists the gachas u can play now (gachaseries.tsv, by id):
 // open ones with a pool (serverdata.db gacha_series_cards, see
 // cmd/gachapool); a gacha limited to some hours from the player's start
-// only within them. It also lists the select tickets u holds. Campaigns,
-// gacha tickets, rotations and exchange point conversion are not
+// only within them, with their open free campaigns. It also lists the
+// select tickets u holds, and first converts u's exchange points that
+// expired (exchangepointconvert.tsv). Gacha tickets and rotations are not
 // implemented.
 func (s *GachaService) GetSeriesList(u *userdata.User) (dto.GachaGetSeriesListResponse, error) {
+	now := time.Now()
+	converted, err := s.convertExchangePoints(u, now)
+	if err != nil {
+		return dto.GachaGetSeriesListResponse{}, err
+	}
 	gu, err := s.users.GachaUser(u.ID)
 	if err != nil {
 		return dto.GachaGetSeriesListResponse{}, err
 	}
-	list, err := s.seriesList(u, gu, time.Now())
+	list, err := s.seriesList(u, gu, now)
 	if err != nil {
 		return dto.GachaGetSeriesListResponse{}, err
 	}
-	tickets, err := s.selectTickets(u, time.Now())
+	tickets, err := s.selectTickets(u, now)
 	if err != nil {
 		return dto.GachaGetSeriesListResponse{}, err
 	}
 	return dto.GachaGetSeriesListResponse{
 		GachaSeriesList:                        list,
-		ConvertExchangePointList:               []dto.ConvertExchangePoint{},
+		ConvertExchangePointList:               converted,
 		SelectTicketSeriesList:                 tickets,
 		ExpiredLimitedGachaTicketIDConfirmList: []int{},
 	}, nil
@@ -130,6 +136,12 @@ func (s *GachaService) seriesInfo(g *gamedata.GachaSeriesRecord, u *userdata.Use
 		if gu.ReceivedPrizes[p.ID] {
 			info.ReceivedGachaPrizeList = append(info.ReceivedGachaPrizeList, p.ID)
 		}
+	}
+	if c := s.campaign(g.ID, 1, now); c != nil {
+		info.SingleCampaignID, info.RemainingSingleCampaignCount = c.ID, campaignRemaining(c, gu, now)
+	}
+	if c := s.campaign(g.ID, 2, now); c != nil {
+		info.ConsectiveCampaignID, info.RemainingConsectiveCampaignCount = c.ID, campaignRemaining(c, gu, now)
 	}
 	if g.LimitedGachaCount > 0 {
 		info.RemainingLimitedGachaCount = max(g.LimitedGachaCount-st.LimitedCount, 0)
@@ -462,4 +474,116 @@ func (s *GachaService) SelectCardList(id int) (dto.GetSelectCardListResponse, er
 		Cards:            cards,
 		SelectTicketList: []dto.SelectTicket{{ExchangeTicketName: ticket.ExchangeTicketName, Cards: cards}},
 	}, nil
+}
+
+// campaign is the open free campaign (gachacampaigns.tsv) of gacha id for
+// single (timesType 1) or 10-card (2) plays, or nil.
+func (s *GachaService) campaign(id, timesType int, now time.Time) *gamedata.GachaCampaignsRecord {
+	for i := range s.store.GachaCampaigns {
+		c := &s.store.GachaCampaigns[i]
+		if c.CampaignType != 1 || c.ConsectiveTimesType != timesType || now.Before(c.StartTime) || !now.Before(c.EndTime) {
+			continue
+		}
+		for _, g := range []int64{c.GachaSeriesID1, c.GachaSeriesID2, c.GachaSeriesID3, c.GachaSeriesID4, c.GachaSeriesID5} {
+			if g != 0 && g == int64(id) {
+				return c
+			}
+		}
+	}
+	return nil
+}
+
+// campaignDay is the period campaign c's plays count in: the game day for
+// a daily campaign, else "".
+func campaignDay(c *gamedata.GachaCampaignsRecord, now time.Time) string {
+	if c.ResetType != 1 {
+		return ""
+	}
+	day, _ := gameDay(now)
+	return day
+}
+
+// campaignRemaining is the free plays of campaign c u has left.
+func campaignRemaining(c *gamedata.GachaCampaignsRecord, gu *userdata.GachaUser, now time.Time) int {
+	used := 0
+	if st := gu.Campaigns[c.ID]; st.Day == campaignDay(c, now) {
+		used = st.Count
+	}
+	return max(c.PerDayCampaignTimes-used, 0)
+}
+
+// campaignInfo is gacha id's open free campaigns, for a set_purchase
+// response (empty without any).
+func (s *GachaService) campaignInfo(id int, gu *userdata.GachaUser, now time.Time) []dto.GachaCampaignInfo {
+	single, consective := s.campaign(id, 1, now), s.campaign(id, 2, now)
+	if single == nil && consective == nil {
+		return []dto.GachaCampaignInfo{}
+	}
+	info := dto.GachaCampaignInfo{GachaSeriesID: id}
+	if single != nil {
+		info.SingleCampaignID, info.RemainingSingleCampaignCount = single.ID, campaignRemaining(single, gu, now)
+	}
+	if consective != nil {
+		info.ConsectiveCampaignID, info.RemainingConsectiveCampaignCount = consective.ID, campaignRemaining(consective, gu, now)
+	}
+	return []dto.GachaCampaignInfo{info}
+}
+
+// convertExchangePoints turns u's exchange points whose conversion time
+// has come (exchangepointconvert.tsv) into their item, and lists them.
+func (s *GachaService) convertExchangePoints(u *userdata.User, now time.Time) ([]dto.ConvertExchangePoint, error) {
+	out := []dto.ConvertExchangePoint{}
+	var gu *userdata.GachaUser
+	for _, c := range s.store.ExchangePointConverts {
+		if now.Before(c.ConvertTime) {
+			continue
+		}
+		if gu == nil {
+			var err error
+			if gu, err = s.users.GachaUser(u.ID); err != nil {
+				return nil, err
+			}
+		}
+		if gu.ExchangePoints[c.ID] <= 0 {
+			continue
+		}
+		before, err := s.itemCount(u, c.ConvertItemID, now)
+		if err != nil {
+			return nil, err
+		}
+		var got int
+		n, err := s.users.ConvertExchangePoints(u.ID, c.ID, func(points int64) *userdata.Grant {
+			g := &userdata.Grant{}
+			got = int(points) * c.ConvertItemQuantity
+			addReward(s.store, g, c.ConvertItemType, c.ConvertItemID, got, fmt.Sprintf("exchange point %d conversion", c.ID))
+			return g
+		})
+		if err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			continue
+		}
+		out = append(out, dto.ConvertExchangePoint{
+			ExchangePointID: c.ID, UserExchangePointNum: int(n),
+			ConvertItemType: enums.ItemType(c.ConvertItemType), ConvertItemID: c.ConvertItemID,
+			ConvertItemNumBefore: before, ConvertItemNumAfter: before + got,
+		})
+	}
+	return out, nil
+}
+
+// itemCount is how many of itemID u holds (unexpired).
+func (s *GachaService) itemCount(u *userdata.User, itemID int, now time.Time) (int, error) {
+	items, err := s.users.Items(u.ID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, it := range items {
+		if it.ItemID == itemID && (it.LimitDateTime == nil || it.LimitDateTime.After(now)) {
+			n += it.Num
+		}
+	}
+	return n, nil
 }

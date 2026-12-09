@@ -382,7 +382,8 @@ func (s *GachaService) gachaPlay(g *gamedata.GachaSeriesRecord, t enums.GachaSet
 // card's limit break material (limitbreakmaterialrate.tsv, plus the
 // gacha's PickUpCardBonusItemQuantity for a pick up card); one exchange
 // point per card, a gift bonus per card on a gift bonus gacha, and the play
-// goes to the history. Campaigns are not implemented.
+// goes to the history. With campaign_id it is a free play of that open
+// campaign.
 func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRequest) (dto.GachaSetPurchaseResponse, error) {
 	now := time.Now()
 	g := s.playableSeries(u, req.GachaSeriesID, now)
@@ -392,6 +393,16 @@ func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRe
 	play, err := s.gachaPlay(g, req.GachaSetPurchaseType, now)
 	if err != nil {
 		return dto.GachaSetPurchaseResponse{}, err
+	}
+	if req.CampaignID != 0 { // a free play
+		timesType := map[enums.GachaSetPurchaseType]int{enums.GachaSetPurchaseTypeSingle: 1, enums.GachaSetPurchaseTypeConsective: 2}[req.GachaSetPurchaseType]
+		c := s.campaign(g.ID, timesType, now)
+		if c == nil || c.ID != req.CampaignID {
+			return dto.GachaSetPurchaseResponse{}, fmt.Errorf("campaign %d is not open for gacha %d purchase type %d: %w",
+				req.CampaignID, g.ID, req.GachaSetPurchaseType, ErrBadRequest)
+		}
+		play.price.Jewel, play.priceNum = 0, 0
+		play.price.CampaignID, play.price.CampaignDay, play.price.CampaignLimit = c.ID, campaignDay(c, now), c.PerDayCampaignTimes
 	}
 	owned, err := s.ownedSeries(u)
 	if err != nil {
@@ -485,6 +496,7 @@ func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRe
 	if resp.GachaSeriesList, err = s.seriesList(u, gu, now); err != nil {
 		return dto.GachaSetPurchaseResponse{}, err
 	}
+	resp.GachaCampaignInfoList = s.campaignInfo(g.ID, gu, now)
 	return resp, nil
 }
 

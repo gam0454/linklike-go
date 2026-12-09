@@ -284,6 +284,14 @@ var migrations = []string{
 		results         TEXT    NOT NULL
 	);
 	CREATE INDEX user_gacha_history_user ON user_gacha_history (user_id, played_at);`,
+	// 21: free gacha campaign plays.
+	`CREATE TABLE user_gacha_campaigns (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		campaign_id INTEGER NOT NULL,
+		day         TEXT    NOT NULL DEFAULT '',
+		count       INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, campaign_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1736,6 +1744,7 @@ func (s *SQLiteStore) GachaUser(userID int64) (*GachaUser, error) {
 		ExchangePoints: map[int]int64{},
 		ExchangedRates: map[int]int{},
 		ReceivedPrizes: map[int64]bool{},
+		Campaigns:      map[int]GachaCampaignState{},
 	}
 	rows, err := s.db.Query(`SELECT gacha_series_id, exec_count, paid_day, paid_count, limited_count
 		FROM user_gacha_series WHERE user_id = ?`, userID)
@@ -1770,6 +1779,13 @@ func (s *SQLiteStore) GachaUser(userID int64) (*GachaUser, error) {
 			var id, n int
 			err := r.Scan(&id, &n)
 			g.ExchangedRates[id] = n
+			return err
+		}},
+		{`SELECT campaign_id, day, count FROM user_gacha_campaigns WHERE user_id = ?`, func(r *sql.Rows) error {
+			var id int
+			var st GachaCampaignState
+			err := r.Scan(&id, &st.Day, &st.Count)
+			g.Campaigns[id] = st
 			return err
 		}},
 		{`SELECT prize_id, 0 FROM user_gacha_prizes WHERE user_id = ?`, func(r *sql.Rows) error {
@@ -1942,6 +1958,25 @@ func (s *SQLiteStore) PurchaseGacha(userID int64, p *GachaPurchase) (int64, erro
 		userID, p.GachaSeriesID, st.ExecCount, st.PaidDay, st.PaidCount, st.LimitedCount); err != nil {
 		return 0, err
 	}
+	if p.CampaignID != 0 {
+		var st GachaCampaignState
+		err := tx.QueryRow(`SELECT day, count FROM user_gacha_campaigns WHERE user_id = ? AND campaign_id = ?`, userID, p.CampaignID).
+			Scan(&st.Day, &st.Count)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		if st.Day != p.CampaignDay {
+			st.Day, st.Count = p.CampaignDay, 0
+		}
+		if p.CampaignLimit > 0 && st.Count >= p.CampaignLimit {
+			return 0, fmt.Errorf("campaign %d: used %d times: %w", p.CampaignID, st.Count, ErrNotEnough)
+		}
+		if _, err := tx.Exec(`INSERT INTO user_gacha_campaigns (user_id, campaign_id, day, count) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, campaign_id) DO UPDATE SET day = excluded.day, count = excluded.count`,
+			userID, p.CampaignID, st.Day, st.Count+1); err != nil {
+			return 0, err
+		}
+	}
 	var before int64
 	if p.ExchangePointID != 0 {
 		err := tx.QueryRow(`SELECT num FROM user_exchange_points WHERE user_id = ? AND exchange_point_id = ?`, userID, p.ExchangePointID).Scan(&before)
@@ -1967,4 +2002,27 @@ func (s *SQLiteStore) PurchaseGacha(userID int64, p *GachaPurchase) (int64, erro
 		return 0, err
 	}
 	return before, tx.Commit()
+}
+
+func (s *SQLiteStore) ConvertExchangePoints(userID int64, pointID int, convert func(points int64) *Grant) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var n int64
+	err = tx.QueryRow(`SELECT num FROM user_exchange_points WHERE user_id = ? AND exchange_point_id = ?`, userID, pointID).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && n <= 0 {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`UPDATE user_exchange_points SET num = 0 WHERE user_id = ? AND exchange_point_id = ?`, userID, pointID); err != nil {
+		return 0, err
+	}
+	if err := grant(tx, userID, convert(n)); err != nil {
+		return 0, err
+	}
+	return n, tx.Commit()
 }

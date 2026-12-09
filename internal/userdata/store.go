@@ -191,10 +191,18 @@ type Grant struct {
 
 // GachaUser is the player's gacha state.
 type GachaUser struct {
-	Series         map[int]GachaSeriesState // by gacha series id
-	ExchangePoints map[int]int64            // 引き換えPt. by exchange point id
-	ExchangedRates map[int]int              // exchanges made, by exchangepointrate id
-	ReceivedPrizes map[int64]bool           // gacha prizes taken, by gachaprizes id
+	Series         map[int]GachaSeriesState   // by gacha series id
+	ExchangePoints map[int]int64              // 引き換えPt. by exchange point id
+	ExchangedRates map[int]int                // exchanges made, by exchangepointrate id
+	ReceivedPrizes map[int64]bool             // gacha prizes taken, by gachaprizes id
+	Campaigns      map[int]GachaCampaignState // free plays, by gachacampaigns id
+}
+
+// GachaCampaignState is the player's free plays of one gacha campaign:
+// Count on Day (a game day, or "" for a campaign that does not reset).
+type GachaCampaignState struct {
+	Day   string
+	Count int
 }
 
 // GachaSeriesState is the player's plays of one gacha: ExecCount cards
@@ -222,8 +230,9 @@ type GachaHistory struct {
 // TicketNum of item TicketItemID), Points exchange points of
 // ExchangePointID earned, Draws cards drawn, the daily paid play limit
 // (PaidDay non-empty: at most PaidLimit on that game day) and the gacha's
-// play limit (Limited, at most LimitedMax; 0 is none), what it gives and
-// its history entry.
+// play limit (Limited, at most LimitedMax; 0 is none), the free campaign
+// play it uses (CampaignID, at most CampaignLimit on CampaignDay), what it
+// gives and its history entry.
 type GachaPurchase struct {
 	GachaSeriesID   int
 	Jewel           int64
@@ -236,6 +245,9 @@ type GachaPurchase struct {
 	PaidDay         string
 	PaidLimit       int
 	LimitedMax      int
+	CampaignID      int
+	CampaignDay     string
+	CampaignLimit   int
 	Grant           *Grant
 	History         GachaHistory
 }
@@ -567,6 +579,10 @@ type Store interface {
 	// and returns the exchange points of p.ExchangePointID before it;
 	// ErrNotEnough if the price cannot be paid or a limit is reached.
 	PurchaseGacha(userID int64, p *GachaPurchase) (int64, error)
+	// ConvertExchangePoints empties the user's exchange points of pointID
+	// and grants convert(points) for them, in one transaction, and returns
+	// the points (0: none, nothing granted).
+	ConvertExchangePoints(userID int64, pointID int, convert func(points int64) *Grant) (int64, error)
 	// GachaHistory returns the user's gacha plays since `since`, newest first.
 	GachaHistory(userID int64, since time.Time) ([]GachaHistory, error)
 	// GrandPrixTotals returns every user's total points over the stages

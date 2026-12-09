@@ -49,7 +49,7 @@ func gachaTest(t *testing.T) (*GachaService, userdata.Store, *userdata.User, str
 	}
 	st.CardRarities.Put(5, &gamedata.CardRaritiesRecord{ID: 5, Name: "UR"})
 	st.CardRarities.Put(3, &gamedata.CardRaritiesRecord{ID: 3, Name: "R"})
-	for _, id := range []int{4001100, 3011002, 3003000, freeSiscaItemID} {
+	for _, id := range []int{4001100, 3011002, 3003000, freeSiscaItemID, petalCoinItemID} {
 		st.Items.Put(id, &gamedata.ItemsRecord{ID: id})
 	}
 	open := func(g *gamedata.GachaSeriesRecord) *gamedata.GachaSeriesRecord {
@@ -91,6 +91,14 @@ func gachaTest(t *testing.T) (*GachaService, userdata.Store, *userdata.User, str
 	st.SelectTickets.Put(70, &gamedata.SelectTicketSeriesRecord{ID: 70, ExchangeTicketName: "T", ExchangeTicketID: 3003000, StartTime: now.Add(-time.Hour), EndTime: now.Add(time.Hour)})
 	st.SelectTicketRates = []gamedata.SelectTicketExchangeRateRecord{
 		{ID: 7001, SelectTicketSeriesID: 70, ExchangeItemType: 2, ExchangeItemID: 120, ExchangeItemQuantity: 1, StartTime: now.Add(-time.Hour), EndTime: now.Add(time.Hour)},
+	}
+	st.GachaCampaigns = []gamedata.GachaCampaignsRecord{
+		{ID: 900, CampaignType: 1, ConsectiveTimesType: 2, ResetType: 1, PerDayCampaignTimes: 1, GachaSeriesID1: 2, StartTime: now.Add(-time.Hour), EndTime: now.Add(time.Hour)},
+		{ID: 901, CampaignType: 1, ConsectiveTimesType: 1, ResetType: 1, PerDayCampaignTimes: 1, GachaSeriesID1: 2, StartTime: now.Add(-2 * time.Hour), EndTime: now.Add(-time.Hour)},
+	}
+	st.ExchangePointConverts = []gamedata.ExchangePointConvertRecord{
+		{ID: 60, ConvertItemType: 1, ConvertItemID: petalCoinItemID, ConvertItemQuantity: 1, ConvertTime: now.Add(-time.Hour)},
+		{ID: 50, ConvertItemType: 1, ConvertItemID: petalCoinItemID, ConvertItemQuantity: 1, ConvertTime: now.Add(time.Hour)},
 	}
 	return NewGachaService(st, users), users, u, path
 }
@@ -318,5 +326,56 @@ func TestGachaPurchase(t *testing.T) {
 	detail, err := s.Detail(2)
 	if err != nil || len(detail.Rates) != 2 || *detail.Giftless || detail.Rates[1].Min != 10 || len(detail.Rates[0].Items) != 6 {
 		t.Fatalf("detail = %+v, %v", detail, err)
+	}
+}
+
+func TestGachaCampaignAndConversion(t *testing.T) {
+	s, users, u, path := gachaTest(t)
+	db, err := openRaw(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`INSERT INTO user_exchange_points (user_id, exchange_point_id, num) VALUES (1, 60, 7), (1, 50, 3)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AddItem(u.ID, &userdata.Item{ID: "c", ItemID: petalCoinItemID, Num: 2}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.GetSeriesList(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := dto.ConvertExchangePoint{ExchangePointID: 60, UserExchangePointNum: 7, ConvertItemType: enums.ItemTypeItem,
+		ConvertItemID: petalCoinItemID, ConvertItemNumBefore: 2, ConvertItemNumAfter: 9}
+	if len(list.ConvertExchangePointList) != 1 || list.ConvertExchangePointList[0] != want {
+		t.Fatalf("converted = %+v", list.ConvertExchangePointList)
+	}
+	if again, _ := s.GetSeriesList(u); len(again.ConvertExchangePointList) != 0 {
+		t.Fatalf("converted twice: %+v", again.ConvertExchangePointList)
+	}
+	g := list.GachaSeriesList[0]
+	if g.ConsectiveCampaignID != 900 || g.RemainingConsectiveCampaignCount != 1 || g.SingleCampaignID != 0 || g.UserExchangePointNum != 3 {
+		t.Fatalf("series = %+v", g)
+	}
+
+	buy := func(typ enums.GachaSetPurchaseType, campaign int) (dto.GachaSetPurchaseResponse, error) {
+		return s.SetPurchase(u, &dto.GachaSetPurchaseRequest{GachaSeriesID: 2, GachaSetPurchaseType: typ, CampaignID: campaign})
+	}
+	if _, err := buy(enums.GachaSetPurchaseTypeSingle, 901); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("closed campaign: %v", err)
+	}
+	r, err := buy(enums.GachaSetPurchaseTypeConsective, 900) // free, without SIsCa
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.GachaResultList) != 10 || len(r.GachaCampaignInfoList) != 1 || r.GachaCampaignInfoList[0] != (dto.GachaCampaignInfo{GachaSeriesID: 2, ConsectiveCampaignID: 900}) {
+		t.Fatalf("free 10 = %d cards, campaigns %+v", len(r.GachaResultList), r.GachaCampaignInfoList)
+	}
+	if _, err := buy(enums.GachaSetPurchaseTypeConsective, 900); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("second free play today: %v", err)
+	}
+	if h, _ := s.GetHistory(u); len(h.GachaResultHistoryList) != 1 || h.GachaResultHistoryList[0].GachaPriceNum != 0 {
+		t.Fatalf("history = %+v", h)
 	}
 }

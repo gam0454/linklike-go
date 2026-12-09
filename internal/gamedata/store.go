@@ -53,17 +53,19 @@ type Store struct {
 	GrandPrixPointBonuses map[int][]GrandPrixPointBonusesRecord     // by grand prix id
 
 	// Gacha.
-	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
-	GachaPrices         map[int]*GachaPriceRecord            // by gacha series id
-	TicketOnlyGachas    map[int]*TicketOnlyGachasRecord      // by gacha series id
-	ExchangePointRates  []ExchangePointRateRecord            // in id order
-	GachaPrizes         map[int][]GachaPrizesRecord          // by gacha series id, in order id order
-	GachaPrizeDatas     map[int64][]GachaPrizeDatasRecord    // by gacha prize id, in order id order
-	LimitBreakMaterials map[int]LimitBreakMaterialRateRecord // by card series id
-	FavoriteGifts       []CharacterFavoriteGiftsRecord
-	GachaPools          map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
-	SelectTickets       *OrderedMap[int, *SelectTicketSeriesRecord]
-	SelectTicketRates   []SelectTicketExchangeRateRecord // in id order
+	GachaSeries           *OrderedMap[int, *GachaSeriesRecord]
+	GachaPrices           map[int]*GachaPriceRecord            // by gacha series id
+	TicketOnlyGachas      map[int]*TicketOnlyGachasRecord      // by gacha series id
+	ExchangePointRates    []ExchangePointRateRecord            // in id order
+	GachaPrizes           map[int][]GachaPrizesRecord          // by gacha series id, in order id order
+	GachaPrizeDatas       map[int64][]GachaPrizeDatasRecord    // by gacha prize id, in order id order
+	LimitBreakMaterials   map[int]LimitBreakMaterialRateRecord // by card series id
+	FavoriteGifts         []CharacterFavoriteGiftsRecord
+	GachaPools            map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
+	SelectTickets         *OrderedMap[int, *SelectTicketSeriesRecord]
+	SelectTicketRates     []SelectTicketExchangeRateRecord // in id order
+	GachaCampaigns        []GachaCampaignsRecord           // in id order
+	ExchangePointConverts []ExchangePointConvertRecord     // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -744,6 +746,14 @@ func (s *Store) loadGacha(dir, dbPath string) error {
 		return err
 	}
 	sort.SliceStable(s.SelectTicketRates, func(i, j int) bool { return s.SelectTicketRates[i].ID < s.SelectTicketRates[j].ID })
+	if s.GachaCampaigns, err = LoadMaster[GachaCampaignsRecord](dir, "gachacampaigns.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.GachaCampaigns, func(i, j int) bool { return s.GachaCampaigns[i].ID < s.GachaCampaigns[j].ID })
+	if s.ExchangePointConverts, err = LoadMaster[ExchangePointConvertRecord](dir, "exchangepointconvert.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.ExchangePointConverts, func(i, j int) bool { return s.ExchangePointConverts[i].ID < s.ExchangePointConverts[j].ID })
 	s.GachaPools, err = loadGachaPools(dbPath)
 	return err
 }
