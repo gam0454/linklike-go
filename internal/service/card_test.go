@@ -39,7 +39,7 @@ func TestStyleLevelUp(t *testing.T) {
 	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
 	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CharactersID: 1021, Rarity: 3})
 	store.CardRarities = gamedata.NewOrderedMap[int, *gamedata.CardRaritiesRecord]()
-	store.CardRarities.Put(3, &gamedata.CardRaritiesRecord{ID: 3, MaxStyleLevelLB0: 4})
+	store.CardRarities.Put(3, &gamedata.CardRaritiesRecord{ID: 3, Evolution0MaxLevel: 4})
 	store.SetCardLevels([]gamedata.CardLevelsRecord{
 		{Rarity: 3, Level: 2, TotalExp: 50},
 		{Rarity: 3, Level: 3, TotalExp: 120},

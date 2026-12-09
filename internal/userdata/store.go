@@ -189,6 +189,27 @@ type Grant struct {
 	JewelFree int64
 }
 
+// StageDeck is a school idol stage deck of generation GenerationsID.
+// Cards are its slots (slot_no is the member position), by slot.
+type StageDeck struct {
+	ID            string
+	GenerationsID int
+	DeckNo        int
+	Name          string
+	AceCard       string
+	Cards         []StageDeckCard
+}
+
+// StageDeckCard is a deck slot: its main and side style cards (card
+// uids; "" is none). An empty ID gets a new one when saved.
+type StageDeckCard struct {
+	ID      string
+	SlotNo  int
+	CardID  string
+	Side1ID string
+	Side2ID string
+}
+
 // GachaUser is the player's gacha state.
 type GachaUser struct {
 	Series         map[int]GachaSeriesState   // by gacha series id
@@ -562,6 +583,14 @@ type Store interface {
 	// only goes up, the points add up.
 	AddGrandPrixResult(userID int64, seriesID int, score, point int64) error
 
+	// StageDecks returns the user's school idol stage decks, oldest first.
+	StageDecks(userID int64) ([]StageDeck, error)
+	// SaveStageDecks creates or replaces (by ID; an empty ID is set to a new
+	// one) each of decks with its cards, in one transaction.
+	SaveStageDecks(userID int64, decks []StageDeck) error
+	// DeleteStageDeck deletes the user's stage deck deckID; ErrNotFound if
+	// there is none.
+	DeleteStageDeck(userID int64, deckID string) error
 	// GachaUser returns the user's gacha state.
 	GachaUser(userID int64) (*GachaUser, error)
 	// ExchangeGachaPoint spends price exchange points of pointID on

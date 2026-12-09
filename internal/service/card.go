@@ -64,10 +64,8 @@ const (
 // player's fan levels with the card's character. School idol stage skill
 // levels are not saved yet: those skills are level 1.
 func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned userdata.Card, fan CharacterFan) dto.UserCardData {
-	maxStyle := 30
-	if r, ok := store.CardRarities.Get(card.Rarity); ok {
-		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
-	}
+	maxStyle := store.CardMaxStyleLevel(card)
+	params := store.CardParameters(card, owned.StyleLevel)
 	next, requiredFanLv := store.NextEvolution(card)
 
 	// carddatas.tsv: special_appeal_series_id (type 1), skill_series_id
@@ -90,10 +88,10 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 		LimitBreakTimes:    int64(owned.LimitBreakTimes),
 		MaxLimitBreakTimes: cardMaxLimitBreakTimes,
 		CardParameters: dto.CardParameters{
-			Smile:     int64(card.InitialSmile),
-			Pure:      int64(card.InitialPure),
-			Cool:      int64(card.InitialCool),
-			Mental:    int64(card.InitialMental),
+			Smile:     int64(params.Smile),
+			Pure:      int64(params.Pure),
+			Cool:      int64(params.Cool),
+			Mental:    int64(params.Mental),
 			BeatPoint: int64(card.BeatPoint),
 		},
 		SkillList:     skills,
@@ -124,7 +122,7 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 const stylePointItemID = 3004000
 
 // CheckStyleLevelUp tells how far u can raise a card's style level: up to
-// the card's max style level (rarity and limit breaks) and as far as u's
+// the card's max style level (rarity and evolutions) and as far as u's
 // Style Pt. pays for (cardlevels.tsv).
 func (s *CardService) CheckStyleLevelUp(u *userdata.User, req *dto.CheckStyleLevelUpRequest) (dto.CheckStyleLevelUpResponse, error) {
 	owned, card, err := s.ownedCard(u, req.DCardDatasID)
@@ -136,10 +134,7 @@ func (s *CardService) CheckStyleLevelUp(u *userdata.User, req *dto.CheckStyleLev
 		return dto.CheckStyleLevelUpResponse{}, err
 	}
 
-	maxStyle := 30
-	if r, ok := s.store.CardRarities.Get(card.Rarity); ok {
-		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
-	}
+	maxStyle := s.store.CardMaxStyleLevel(card)
 	cur := owned.StyleLevel
 	spent, _ := s.store.StyleLevelTotalExp(card.Rarity, cur)
 	selectable := cur
@@ -167,10 +162,7 @@ func (s *CardService) StyleLevelUp(u *userdata.User, req *dto.StyleLevelUpReques
 	if err != nil {
 		return dto.StyleLevelUpResponse{}, err
 	}
-	maxStyle := 30
-	if r, ok := s.store.CardRarities.Get(card.Rarity); ok {
-		maxStyle = r.MaxStyleLevel(owned.LimitBreakTimes)
-	}
+	maxStyle := s.store.CardMaxStyleLevel(card)
 	cur, to := owned.StyleLevel, req.StyleLevel
 	if to <= int64(cur) || to > int64(maxStyle) {
 		return dto.StyleLevelUpResponse{}, fmt.Errorf("card %q: style level %d -> %d (max %d): %w", req.DCardDatasID, cur, to, maxStyle, ErrBadRequest)

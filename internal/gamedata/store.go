@@ -64,8 +64,13 @@ type Store struct {
 	GachaPools            map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
 	SelectTickets         *OrderedMap[int, *SelectTicketSeriesRecord]
 	SelectTicketRates     []SelectTicketExchangeRateRecord // in id order
-	GachaCampaigns        []GachaCampaignsRecord           // in id order
-	ExchangePointConverts []ExchangePointConvertRecord     // in id order
+	Generations           *OrderedMap[int, *GenerationsRecord]
+	DeckPositions         []DeckMemberPositionsRecord     // by generation, then order
+	RentalDecks           []RentalDecksRecord             // in id order
+	RentalDeckCards       map[int][]RentalDeckCardsRecord // by rental deck, in id order
+	RentalCards           map[int64]*RentalCardDatasRecord
+	GachaCampaigns        []GachaCampaignsRecord       // in id order
+	ExchangePointConverts []ExchangePointConvertRecord // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -236,6 +241,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadGrandPrix(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadDecks(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadGacha(masterDir, dbPath); err != nil {
@@ -784,4 +792,55 @@ func loadGachaPools(dbPath string) (map[int][]int, error) {
 		return nil
 	})
 	return pools, err
+}
+
+// loadDecks reads the school idol stage deck tables.
+func (s *Store) loadDecks(dir string) error {
+	var err error
+	if s.Generations, err = loadOrdered(dir, "generations.tsv", func(r *GenerationsRecord) int { return r.ID }); err != nil {
+		return err
+	}
+	if s.DeckPositions, err = LoadMaster[DeckMemberPositionsRecord](dir, "deckmemberpositions.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.DeckPositions, func(i, j int) bool {
+		a, b := s.DeckPositions[i], s.DeckPositions[j]
+		if a.GenerationsID != b.GenerationsID {
+			return a.GenerationsID < b.GenerationsID
+		}
+		return a.OrderID < b.OrderID
+	})
+	if s.RentalDecks, err = LoadMaster[RentalDecksRecord](dir, "rentaldecks.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.RentalDecks, func(i, j int) bool { return s.RentalDecks[i].ID < s.RentalDecks[j].ID })
+	cards, err := LoadMaster[RentalDeckCardsRecord](dir, "rentaldeckcards.tsv")
+	if err != nil {
+		return err
+	}
+	sort.SliceStable(cards, func(i, j int) bool { return cards[i].ID < cards[j].ID })
+	s.RentalDeckCards = map[int][]RentalDeckCardsRecord{}
+	for _, c := range cards {
+		s.RentalDeckCards[c.RentalDecksID] = append(s.RentalDeckCards[c.RentalDecksID], c)
+	}
+	rental, err := LoadMaster[RentalCardDatasRecord](dir, "rentalcarddatas.tsv")
+	if err != nil {
+		return err
+	}
+	s.RentalCards = map[int64]*RentalCardDatasRecord{}
+	for i := range rental {
+		s.RentalCards[rental[i].ID] = &rental[i]
+	}
+	return nil
+}
+
+// DeckPositionsAt is generation gen's deck positions open at t, by order.
+func (s *Store) DeckPositionsAt(gen int, t time.Time) []DeckMemberPositionsRecord {
+	var out []DeckMemberPositionsRecord
+	for _, p := range s.DeckPositions {
+		if p.GenerationsID == gen && !t.Before(p.StartTime) && t.Before(p.EndTime) {
+			out = append(out, p)
+		}
+	}
+	return out
 }

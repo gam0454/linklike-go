@@ -292,6 +292,25 @@ var migrations = []string{
 		count       INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (user_id, campaign_id)
 	);`,
+	// 22: school idol stage decks.
+	`CREATE TABLE user_stage_decks (
+		id             TEXT    PRIMARY KEY,
+		user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		generations_id INTEGER NOT NULL,
+		deck_no        INTEGER NOT NULL,
+		name           TEXT    NOT NULL,
+		ace_card       TEXT    NOT NULL DEFAULT '',
+		UNIQUE (user_id, generations_id, deck_no)
+	);
+	CREATE TABLE user_stage_deck_cards (
+		id       TEXT    PRIMARY KEY,
+		deck_id  TEXT    NOT NULL REFERENCES user_stage_decks(id) ON DELETE CASCADE,
+		slot_no  INTEGER NOT NULL,
+		card_uid TEXT    NOT NULL DEFAULT '',
+		side1    TEXT    NOT NULL DEFAULT '',
+		side2    TEXT    NOT NULL DEFAULT '',
+		UNIQUE (deck_id, slot_no)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2025,4 +2044,75 @@ func (s *SQLiteStore) ConvertExchangePoints(userID int64, pointID int, convert f
 		return 0, err
 	}
 	return n, tx.Commit()
+}
+
+func (s *SQLiteStore) StageDecks(userID int64) ([]StageDeck, error) {
+	rows, err := s.db.Query(`SELECT d.id, d.generations_id, d.deck_no, d.name, d.ace_card,
+		COALESCE(c.id, ''), COALESCE(c.slot_no, 0), COALESCE(c.card_uid, ''), COALESCE(c.side1, ''), COALESCE(c.side2, '')
+		FROM user_stage_decks d LEFT JOIN user_stage_deck_cards c ON c.deck_id = d.id
+		WHERE d.user_id = ? ORDER BY d.rowid, c.slot_no`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StageDeck
+	for rows.Next() {
+		var d StageDeck
+		var c StageDeckCard
+		if err := rows.Scan(&d.ID, &d.GenerationsID, &d.DeckNo, &d.Name, &d.AceCard, &c.ID, &c.SlotNo, &c.CardID, &c.Side1ID, &c.Side2ID); err != nil {
+			return nil, err
+		}
+		if n := len(out); n == 0 || out[n-1].ID != d.ID {
+			out = append(out, d)
+		}
+		if c.ID != "" {
+			out[len(out)-1].Cards = append(out[len(out)-1].Cards, c)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SaveStageDecks(userID int64, decks []StageDeck) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i := range decks {
+		d := &decks[i]
+		if d.ID == "" {
+			d.ID = util.NewUUID()
+		}
+		if _, err := tx.Exec(`INSERT INTO user_stage_decks (id, user_id, generations_id, deck_no, name, ace_card) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET generations_id = excluded.generations_id, deck_no = excluded.deck_no,
+			name = excluded.name, ace_card = excluded.ace_card WHERE user_id = excluded.user_id`,
+			d.ID, userID, d.GenerationsID, d.DeckNo, d.Name, d.AceCard); err != nil {
+			return fmt.Errorf("deck %s: %w", d.ID, err)
+		}
+		if _, err := tx.Exec(`DELETE FROM user_stage_deck_cards WHERE deck_id = ?`, d.ID); err != nil {
+			return err
+		}
+		for j := range d.Cards {
+			c := &d.Cards[j]
+			if c.ID == "" {
+				c.ID = util.NewUUID()
+			}
+			if _, err := tx.Exec(`INSERT INTO user_stage_deck_cards (id, deck_id, slot_no, card_uid, side1, side2) VALUES (?, ?, ?, ?, ?, ?)`,
+				c.ID, d.ID, c.SlotNo, c.CardID, c.Side1ID, c.Side2ID); err != nil {
+				return fmt.Errorf("deck %s slot %d: %w", d.ID, c.SlotNo, err)
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) DeleteStageDeck(userID int64, deckID string) error {
+	res, err := s.db.Exec(`DELETE FROM user_stage_decks WHERE user_id = ? AND id = ?`, userID, deckID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

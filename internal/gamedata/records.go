@@ -295,22 +295,24 @@ type SeasonFanLevelsRecord struct {
 }
 
 // CardRaritiesRecord is cardrarities.tsv (decoded from the binary table):
-// a rarity and its max style level for each limit break count (0-4). The
-// last two columns (sort orders) are not read.
+// a rarity and its max style level after each evolution (0-4; the
+// client's Evolution0_MaxLevel..Evolution4_MaxLevel). The last two columns
+// (sort orders) are not read.
 type CardRaritiesRecord struct {
-	ID               int
-	Name             string
-	MaxStyleLevelLB0 int
-	MaxStyleLevelLB1 int
-	MaxStyleLevelLB2 int
-	MaxStyleLevelLB3 int
-	MaxStyleLevelLB4 int
+	ID                 int
+	Name               string
+	Evolution0MaxLevel int
+	Evolution1MaxLevel int
+	Evolution2MaxLevel int
+	Evolution3MaxLevel int
+	Evolution4MaxLevel int
 }
 
-// MaxStyleLevel is the max style level after limitBreaks limit breaks.
-func (r *CardRaritiesRecord) MaxStyleLevel(limitBreaks int) int {
-	levels := [...]int{r.MaxStyleLevelLB0, r.MaxStyleLevelLB1, r.MaxStyleLevelLB2, r.MaxStyleLevelLB3, r.MaxStyleLevelLB4}
-	return levels[max(0, min(limitBreaks, len(levels)-1))]
+// EvolutionMaxLevel is the max style level after evolutions evolutions
+// (clamped to 0-4).
+func (r *CardRaritiesRecord) EvolutionMaxLevel(evolutions int) int {
+	levels := [...]int{r.Evolution0MaxLevel, r.Evolution1MaxLevel, r.Evolution2MaxLevel, r.Evolution3MaxLevel, r.Evolution4MaxLevel}
+	return levels[max(0, min(evolutions, len(levels)-1))]
 }
 
 // ItemsRecord is items.tsv (decoded from the binary table; columns as the
@@ -818,4 +820,63 @@ type ExchangePointConvertRecord struct {
 	ConvertItemID       int
 	ConvertItemQuantity int
 	ConvertTime         time.Time
+}
+
+// GenerationsRecord is generations.tsv: a school idol stage deck
+// formation (a class, or a class with guests), open from StartTime.
+type GenerationsRecord struct {
+	ID              int
+	Name            string
+	StartTime       time.Time
+	EndTime         time.Time
+	EditOnlyDisplay int
+	OrderID         int
+}
+
+// DeckMemberPositionsRecord is deckmemberpositions.tsv: the member at
+// position (slot) OrderID of generation GenerationsID's decks.
+type DeckMemberPositionsRecord struct {
+	ID            int
+	GenerationsID int
+	CharactersID  int
+	OrderID       int
+	StartTime     time.Time
+	EndTime       time.Time
+}
+
+// RentalDecksRecord is rentaldecks.tsv: a ready-made deck lent to every
+// player.
+type RentalDecksRecord struct {
+	ID                          int
+	DeckName                    string
+	GenerationsID               int
+	DeckNumber                  int
+	AceCardID                   int64
+	ReleaseConditionsType       int
+	ConditionsValue             int
+	ReleaseConditonsDescription string
+	ReleaseDeckStartTime        time.Time
+	ReleaseDeckEndTime          time.Time
+}
+
+// RentalDeckCardsRecord is rentaldeckcards.tsv: a member of a rental deck
+// and its main and side style rental cards (rentalcarddatas.tsv ids).
+type RentalDeckCardsRecord struct {
+	ID            int
+	RentalDecksID int
+	CharactersID  int
+	MainCardID    int64
+	Side1CardID   int64
+	Side2CardID   int64
+}
+
+// RentalCardDatasRecord is rentalcarddatas.tsv: a rental card's card and
+// levels.
+type RentalCardDatasRecord struct {
+	ID                 int64
+	CardDatasID        int
+	StyleLevel         int
+	LimitBreakLevel    int
+	SpecialAppealLevel int
+	SkillLevel         int
 }
