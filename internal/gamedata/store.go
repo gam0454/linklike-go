@@ -1,7 +1,9 @@
 package gamedata
 
 import (
+	"database/sql"
 	"fmt"
+	"log"
 	"slices"
 	"sort"
 	"time"
@@ -49,6 +51,19 @@ type Store struct {
 	GrandPrix             *OrderedMap[int, *GrandPrixRecord]
 	GrandPrixSeries       map[int][]GrandPrixRhythmGameSeriesRecord // by grand prix id, in order id order
 	GrandPrixPointBonuses map[int][]GrandPrixPointBonusesRecord     // by grand prix id
+
+	// Gacha.
+	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
+	GachaPrices         map[int]*GachaPriceRecord            // by gacha series id
+	TicketOnlyGachas    map[int]*TicketOnlyGachasRecord      // by gacha series id
+	ExchangePointRates  []ExchangePointRateRecord            // in id order
+	GachaPrizes         map[int][]GachaPrizesRecord          // by gacha series id, in order id order
+	GachaPrizeDatas     map[int64][]GachaPrizeDatasRecord    // by gacha prize id, in order id order
+	LimitBreakMaterials map[int]LimitBreakMaterialRateRecord // by card series id
+	FavoriteGifts       []CharacterFavoriteGiftsRecord
+	GachaPools          map[int][]int // by gacha series id: card_datas ids (serverdata.db gacha_series_cards)
+	SelectTickets       *OrderedMap[int, *SelectTicketSeriesRecord]
+	SelectTicketRates   []SelectTicketExchangeRateRecord // in id order
 
 	// Fan level experience tables, each sorted by TotalExp ascending.
 	MemberFanLevels []MemberFanLevelsRecord
@@ -219,6 +234,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadGrandPrix(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadGacha(masterDir, dbPath); err != nil {
 		return nil, err
 	}
 	if s.CardEvolutionMaterials, err = loadOrdered(masterDir, "cardevolutionmaterials.tsv", func(r *CardEvolutionMaterialsRecord) int { return r.ID }); err != nil {
@@ -651,4 +669,109 @@ func (s *Store) GrandPrixStage(seriesID int) (*GrandPrixRhythmGameSeriesRecord, 
 		}
 	}
 	return nil, nil
+}
+
+// loadGacha loads the gacha tables, and the gacha pools from the server
+// data db (none if it has no gacha_series_cards table).
+func (s *Store) loadGacha(dir, dbPath string) error {
+	var err error
+	if s.GachaSeries, err = loadOrdered(dir, "gachaseries.tsv", func(r *GachaSeriesRecord) int { return r.ID }); err != nil {
+		return err
+	}
+	s.GachaPrices = map[int]*GachaPriceRecord{}
+	for _, f := range []struct {
+		label string
+		gift  bool
+	}{{"giftbonusgachas.tsv", true}, {"giftlessgachas.tsv", false}} {
+		rows, err := LoadMaster[GachaPriceRecord](dir, f.label)
+		if err != nil {
+			return err
+		}
+		for i := range rows {
+			rows[i].GiftBonus = f.gift
+			s.GachaPrices[rows[i].ID] = &rows[i]
+		}
+	}
+	tickets, err := LoadMaster[TicketOnlyGachasRecord](dir, "ticketonlygachas.tsv")
+	if err != nil {
+		return err
+	}
+	s.TicketOnlyGachas = map[int]*TicketOnlyGachasRecord{}
+	for i := range tickets {
+		s.TicketOnlyGachas[tickets[i].ID] = &tickets[i]
+	}
+	if s.ExchangePointRates, err = LoadMaster[ExchangePointRateRecord](dir, "exchangepointrate.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.ExchangePointRates, func(i, j int) bool { return s.ExchangePointRates[i].ID < s.ExchangePointRates[j].ID })
+	prizes, err := LoadMaster[GachaPrizesRecord](dir, "gachaprizes.tsv")
+	if err != nil {
+		return err
+	}
+	s.GachaPrizes = map[int][]GachaPrizesRecord{}
+	for _, r := range prizes {
+		s.GachaPrizes[r.GachaSeriesID] = append(s.GachaPrizes[r.GachaSeriesID], r)
+	}
+	for _, rows := range s.GachaPrizes {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+	prizeDatas, err := LoadMaster[GachaPrizeDatasRecord](dir, "gachaprizedatas.tsv")
+	if err != nil {
+		return err
+	}
+	s.GachaPrizeDatas = map[int64][]GachaPrizeDatasRecord{}
+	for _, r := range prizeDatas {
+		s.GachaPrizeDatas[r.GachaPrizeID] = append(s.GachaPrizeDatas[r.GachaPrizeID], r)
+	}
+	for _, rows := range s.GachaPrizeDatas {
+		sort.SliceStable(rows, func(i, j int) bool { return rows[i].OrderID < rows[j].OrderID })
+	}
+	materials, err := LoadMaster[LimitBreakMaterialRateRecord](dir, "limitbreakmaterialrate.tsv")
+	if err != nil {
+		return err
+	}
+	s.LimitBreakMaterials = map[int]LimitBreakMaterialRateRecord{}
+	for _, r := range materials {
+		s.LimitBreakMaterials[r.CardSeriesID] = r
+	}
+	if s.FavoriteGifts, err = LoadMaster[CharacterFavoriteGiftsRecord](dir, "characterfavoritegifts.tsv"); err != nil {
+		return err
+	}
+	if s.SelectTickets, err = loadOrdered(dir, "selectticketseries.tsv", func(r *SelectTicketSeriesRecord) int { return r.ID }); err != nil {
+		return err
+	}
+	if s.SelectTicketRates, err = LoadMaster[SelectTicketExchangeRateRecord](dir, "selectticketexchangerate.tsv"); err != nil {
+		return err
+	}
+	sort.SliceStable(s.SelectTicketRates, func(i, j int) bool { return s.SelectTicketRates[i].ID < s.SelectTicketRates[j].ID })
+	s.GachaPools, err = loadGachaPools(dbPath)
+	return err
+}
+
+// loadGachaPools reads the gacha pools (by gacha series id, in order) from
+// the server data db; see cmd/gachapool.
+func loadGachaPools(dbPath string) (map[int][]int, error) {
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	pools := map[int][]int{}
+	var n int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'gacha_series_cards'`).Scan(&n); err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		log.Printf("serverdata.db has no gacha_series_cards: gacha pools are empty (see cmd/gachapool)")
+		return pools, nil
+	}
+	err = queryRows(db, `SELECT gacha_series_id, card_datas_id FROM gacha_series_cards ORDER BY gacha_series_id, order_no`, func(rs *sql.Rows) error {
+		var series, card int
+		if err := rs.Scan(&series, &card); err != nil {
+			return err
+		}
+		pools[series] = append(pools[series], card)
+		return nil
+	})
+	return pools, err
 }

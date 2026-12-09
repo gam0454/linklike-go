@@ -181,10 +181,76 @@ type Item struct {
 	LimitDateTime *time.Time
 }
 
-// Grant is rewards given at once: item stacks (as AddItem) and free SIsCa.
+// Grant is rewards given at once: new cards (style and skill levels 0 mean
+// 1; an empty ID gets a new one), item stacks (as AddItem) and free SIsCa.
 type Grant struct {
+	Cards     []Card
 	Items     []Item
 	JewelFree int64
+}
+
+// GachaUser is the player's gacha state.
+type GachaUser struct {
+	Series         map[int]GachaSeriesState // by gacha series id
+	ExchangePoints map[int]int64            // 引き換えPt. by exchange point id
+	ExchangedRates map[int]int              // exchanges made, by exchangepointrate id
+	ReceivedPrizes map[int64]bool           // gacha prizes taken, by gachaprizes id
+}
+
+// GachaSeriesState is the player's plays of one gacha: ExecCount cards
+// drawn in all, PaidCount discounted paid-SIsCa plays on game day PaidDay,
+// LimitedCount plays counted against the gacha's play limit.
+type GachaSeriesState struct {
+	ExecCount    int
+	PaidDay      string
+	PaidCount    int
+	LimitedCount int
+}
+
+// GachaHistory is one gacha play: its price (enums.GachaPriceType) and the
+// cards drawn.
+type GachaHistory struct {
+	GachaSeriesID int
+	PlayedAt      time.Time
+	PriceType     int
+	PriceNum      int64
+	Results       []GachaHistoryCard
+}
+
+// GachaPurchase is one gacha play, recorded at once by PurchaseGacha: its
+// price (Jewel SIsCa, free first, or PaidJewel paid SIsCa only, or
+// TicketNum of item TicketItemID), Points exchange points of
+// ExchangePointID earned, Draws cards drawn, the daily paid play limit
+// (PaidDay non-empty: at most PaidLimit on that game day) and the gacha's
+// play limit (Limited, at most LimitedMax; 0 is none), what it gives and
+// its history entry.
+type GachaPurchase struct {
+	GachaSeriesID   int
+	Jewel           int64
+	PaidJewel       int64
+	TicketItemID    int
+	TicketNum       int64
+	ExchangePointID int
+	Points          int64
+	Draws           int
+	PaidDay         string
+	PaidLimit       int
+	LimitedMax      int
+	Grant           *Grant
+	History         GachaHistory
+}
+
+// GachaHistoryCard is a card drawn and the gift bonus with it.
+type GachaHistoryCard struct {
+	CardDatasID int              `json:"card"`
+	Bonus       []GachaBonusItem `json:"bonus,omitempty"`
+}
+
+// GachaBonusItem is an item of a gacha gift bonus (Type: enums.ItemType).
+type GachaBonusItem struct {
+	Type   int `json:"type"`
+	ItemID int `json:"item"`
+	Num    int `json:"num"`
 }
 
 // MissionGrant is mission rewards paid out together: missions and
@@ -483,6 +549,26 @@ type Store interface {
 	// AddGrandPrixResult records a play on stage seriesID: the best score
 	// only goes up, the points add up.
 	AddGrandPrixResult(userID int64, seriesID int, score, point int64) error
+
+	// GachaUser returns the user's gacha state.
+	GachaUser(userID int64) (*GachaUser, error)
+	// ExchangeGachaPoint spends price exchange points of pointID on
+	// exchange rateID (at most limit times; 0 = no limit) and grants g, in
+	// one transaction. ErrNotEnough if the user has fewer points or the
+	// limit is reached.
+	ExchangeGachaPoint(userID int64, pointID int, price int64, rateID, limit int, g *Grant) error
+	// ReceiveGachaPrize marks gacha prize prizeID taken and grants g, in one
+	// transaction. ErrNotEnough if it was already taken.
+	ReceiveGachaPrize(userID int64, prizeID int64, g *Grant) error
+	// SpendAndGrant takes n of itemID (as SetStyleLevel spends) and grants
+	// g, in one transaction. ErrNotEnough if the user holds less.
+	SpendAndGrant(userID int64, itemID int, n int64, g *Grant) error
+	// PurchaseGacha pays for and records gacha play p in one transaction
+	// and returns the exchange points of p.ExchangePointID before it;
+	// ErrNotEnough if the price cannot be paid or a limit is reached.
+	PurchaseGacha(userID int64, p *GachaPurchase) (int64, error)
+	// GachaHistory returns the user's gacha plays since `since`, newest first.
+	GachaHistory(userID int64, since time.Time) ([]GachaHistory, error)
 	// GrandPrixTotals returns every user's total points over the stages
 	// seriesIDs, by user id; users without points are absent.
 	GrandPrixTotals(seriesIDs []int) (map[int64]int64, error)

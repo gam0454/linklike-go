@@ -632,3 +632,159 @@ type GrandPrixPointBonusesRecord struct {
 	TargetNum     int
 	BonusValue    int
 }
+
+// GachaSeriesRecord is gachaseries.tsv: one gacha. GachaTimeLimitType 1
+// makes it playable for AvailableTime hours from the player's start.
+type GachaSeriesRecord struct {
+	ID                           int
+	GachaSeriesName              string
+	Description                  string
+	GachaType                    int
+	LimitedGachaCount            int
+	LimitedGachaResetType        int
+	GachaExchangePointID         int
+	ExchangePointNoticeNum       int
+	ExchangePointLockFlag        int
+	OrderID                      int
+	FilterType                   int
+	PickUpCardSeriesID1          int
+	PickUpCardBonusItemQuantity1 int
+	PickUpCardSeriesID2          int
+	PickUpCardBonusItemQuantity2 int
+	PickUpCardSeriesID3          int
+	PickUpCardBonusItemQuantity3 int
+	PickUpCardSeriesID4          int
+	PickUpCardBonusItemQuantity4 int
+	PickUpCardSeriesID5          int
+	PickUpCardBonusItemQuantity5 int
+	PickUpCardSeriesID6          int
+	PickUpCardBonusItemQuantity6 int
+	BgType                       int
+	StartTime                    time.Time
+	EndTime                      time.Time
+	NoticeText                   string
+	GachaTimeLimitType           int
+	AvailableTime                int
+	GachaStartBgm                int
+	IsGachaPrize                 int
+}
+
+// GachaPriceRecord is giftbonusgachas.tsv or giftlessgachas.tsv: what a
+// gacha costs in SIsCa.
+type GachaPriceRecord struct {
+	ID                          int
+	SingleGachaPrice            int
+	SingleGachaPopID            int
+	ConsectiveGachaPrice        int
+	ConsectiveGachaTimes        int
+	ConsectiveGachaPopID        int
+	PaidSIsCaOnlyGachaFlag      int
+	PaidSIsCaOnlyGachaPrice     int
+	PaidSIsCaOnlyGachaTimes     int
+	PaidSIsCaOnlyGachaPointFlag int
+	PaidSIsCaOnlyGachaaPopID    int
+	LimitedPaidGachaCount       int
+	LimitedPaidGachaResetType   int
+	LimitedPaidButtonDesignType int
+	MiniBannerPopID             int
+	GiftBonus                   bool `master:"-"` // from giftbonusgachas.tsv
+}
+
+// TicketOnlyGachasRecord is ticketonlygachas.tsv: a gacha played with
+// TicketNum of item GachaTicketID per ConsectiveGachaTimes cards.
+type TicketOnlyGachasRecord struct {
+	ID                      int
+	GachaTicketID           int
+	TicketNum               int
+	ConsectiveGachaTimes    int
+	GachaButtonType         int
+	ButtonPopID             int
+	MiniBannerPopID         int
+	MiniBannerDispCondition int
+}
+
+// ExchangePointRateRecord is exchangepointrate.tsv: what ExchangePrice
+// exchange points (引き換えPt.) of ExchangePointID buy; LimitedCount 0 is
+// unlimited.
+type ExchangePointRateRecord struct {
+	ID                   int
+	ExchangePointID      int
+	ExchangeItemType     int
+	ExchangeItemID       int
+	ExchangeItemQuantity int
+	ExchangePrice        int
+	LimitedCount         int
+	StartTime            time.Time
+	EndTime              time.Time
+	GachaSeriesID        int
+	BonusItemQuantity    int
+}
+
+// GachaPrizesRecord is gachaprizes.tsv: a prize for playing a gacha
+// GachaPlayCount times.
+type GachaPrizesRecord struct {
+	ID             int64
+	GachaSeriesID  int
+	GachaPlayCount int
+	OrderID        int
+}
+
+// GachaPrizeDatasRecord is gachaprizedatas.tsv: one item of a gacha prize.
+type GachaPrizeDatasRecord struct {
+	ID           int64
+	GachaPrizeID int64
+	ItemType     int
+	ItemID       int
+	ItemNum      int
+	OrderID      int
+}
+
+// LimitBreakMaterialRateRecord is limitbreakmaterialrate.tsv: how many of
+// a card series' limit break material a duplicate gacha card gives.
+type LimitBreakMaterialRateRecord struct {
+	ID                         int
+	CardSeriesID               int
+	LimitBreakMaterialID       int
+	LimitBreakMaterialQuantity int
+}
+
+// CharacterFavoriteGiftsRecord is characterfavoritegifts.tsv: a gift a
+// character likes (FavoriteRank 1 or 2).
+type CharacterFavoriteGiftsRecord struct {
+	ID           int
+	ItemsID      int
+	CharactersID int
+	FavoriteRank int
+}
+
+// SelectTicketSeriesRecord is selectticketseries.tsv: a select ticket (item
+// ExchangeTicketID) that exchanges for one card of its exchange list.
+type SelectTicketSeriesRecord struct {
+	ID                  int
+	ExchangeTicketName  string
+	Description         string
+	ExchangeTicketID    int
+	OrderID             int
+	PickUpCardSeriesID1 int
+	PickUpCardSeriesID2 int
+	PickUpCardSeriesID3 int
+	PickUpCardSeriesID4 int
+	PickUpCardSeriesID5 int
+	PickUpCardSeriesID6 int
+	BgType              int
+	StartTime           time.Time
+	EndTime             time.Time
+	IsVisibleEndTime    int
+}
+
+// SelectTicketExchangeRateRecord is selectticketexchangerate.tsv: what one
+// select ticket of SelectTicketSeriesID exchanges for.
+type SelectTicketExchangeRateRecord struct {
+	ID                   int64
+	SelectTicketSeriesID int
+	ExchangeItemType     int
+	ExchangeItemID       int
+	ExchangeItemQuantity int
+	StartTime            time.Time
+	EndTime              time.Time
+}

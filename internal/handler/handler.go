@@ -29,6 +29,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerChapter(mux, store, users)
 	registerCollection(mux, store, users)
 	registerFollow(mux, store, users)
+	registerGacha(mux, store, users)
 	registerHome(mux, store, users, profiles)
 	registerPresentBox(mux, store, users)
 	registerProfile(mux, profiles)

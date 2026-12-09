@@ -2,6 +2,7 @@ package userdata
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -243,6 +244,46 @@ var migrations = []string{
 		total_point INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (user_id, series_id)
 	);`,
+	// Gacha: per series play counts (exec_count in all; paid_count on
+	// paid_day, the game day of the last discounted paid-SIsCa play;
+	// limited_count against the series' play limit), exchange points
+	// (引き換えPt.) and their exchanges, gacha prizes taken, and results.
+	`CREATE TABLE user_gacha_series (
+		user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		gacha_series_id INTEGER NOT NULL,
+		exec_count      INTEGER NOT NULL DEFAULT 0,
+		paid_day        TEXT    NOT NULL DEFAULT '',
+		paid_count      INTEGER NOT NULL DEFAULT 0,
+		limited_count   INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, gacha_series_id)
+	);
+	CREATE TABLE user_exchange_points (
+		user_id           INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		exchange_point_id INTEGER NOT NULL,
+		num               INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, exchange_point_id)
+	);
+	CREATE TABLE user_exchange_point_rates (
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		rate_id INTEGER NOT NULL,
+		count   INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, rate_id)
+	);
+	CREATE TABLE user_gacha_prizes (
+		user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		prize_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, prize_id)
+	);
+	CREATE TABLE user_gacha_history (
+		id              INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		gacha_series_id INTEGER NOT NULL,
+		played_at       INTEGER NOT NULL,
+		price_type      INTEGER NOT NULL,
+		price_num       INTEGER NOT NULL,
+		results         TEXT    NOT NULL
+	);
+	CREATE INDEX user_gacha_history_user ON user_gacha_history (user_id, played_at);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -826,10 +867,22 @@ func (s *SQLiteStore) ReceiveTotalMission(userID int64, from, to int, g *Grant) 
 	return tx.Commit()
 }
 
-// grant gives the user g's items and free SIsCa.
+// grant gives the user g's cards, items and free SIsCa.
 func grant(tx *sql.Tx, userID int64, g *Grant) error {
 	if g == nil {
 		return nil
+	}
+	for _, c := range g.Cards {
+		uid := c.ID
+		if uid == "" {
+			uid = util.NewUUID()
+		}
+		if _, err := tx.Exec(`INSERT INTO user_cards (user_id, card_datas_id, style_level, limit_break_times, created_at, card_uid,
+			center_skill_level, rhythm_game_skill_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			userID, c.CardDatasID, max(c.StyleLevel, 1), c.LimitBreakTimes, ms(time.Now()), uid,
+			max(c.CenterSkillLevel, 1), max(c.RhythmGameSkillLevel, 1)); err != nil {
+			return fmt.Errorf("card %d: %w", c.CardDatasID, err)
+		}
 	}
 	for i := range g.Items {
 		if err := addItem(tx, userID, &g.Items[i]); err != nil {
@@ -1675,4 +1728,243 @@ func (s *SQLiteStore) GrandPrixTotals(seriesIDs []int) (map[int64]int64, error) 
 		out[user] = total
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GachaUser(userID int64) (*GachaUser, error) {
+	g := &GachaUser{
+		Series:         map[int]GachaSeriesState{},
+		ExchangePoints: map[int]int64{},
+		ExchangedRates: map[int]int{},
+		ReceivedPrizes: map[int64]bool{},
+	}
+	rows, err := s.db.Query(`SELECT gacha_series_id, exec_count, paid_day, paid_count, limited_count
+		FROM user_gacha_series WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int
+		var st GachaSeriesState
+		if err := rows.Scan(&id, &st.ExecCount, &st.PaidDay, &st.PaidCount, &st.LimitedCount); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		g.Series[id] = st
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, q := range []struct {
+		sql  string
+		scan func(*sql.Rows) error
+	}{
+		{`SELECT exchange_point_id, num FROM user_exchange_points WHERE user_id = ?`, func(r *sql.Rows) error {
+			var id int
+			var n int64
+			err := r.Scan(&id, &n)
+			g.ExchangePoints[id] = n
+			return err
+		}},
+		{`SELECT rate_id, count FROM user_exchange_point_rates WHERE user_id = ?`, func(r *sql.Rows) error {
+			var id, n int
+			err := r.Scan(&id, &n)
+			g.ExchangedRates[id] = n
+			return err
+		}},
+		{`SELECT prize_id, 0 FROM user_gacha_prizes WHERE user_id = ?`, func(r *sql.Rows) error {
+			var id int64
+			var zero int
+			err := r.Scan(&id, &zero)
+			g.ReceivedPrizes[id] = true
+			return err
+		}},
+	} {
+		rows, err := s.db.Query(q.sql, userID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			if err := q.scan(rows); err != nil {
+				rows.Close()
+				return nil, err
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	return g, nil
+}
+
+func (s *SQLiteStore) ExchangeGachaPoint(userID int64, pointID int, price int64, rateID, limit int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE user_exchange_points SET num = num - ? WHERE user_id = ? AND exchange_point_id = ? AND num >= ?`,
+		price, userID, pointID, price)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 && price > 0 {
+		return fmt.Errorf("exchange point %d: fewer than %d: %w", pointID, price, ErrNotEnough)
+	}
+	res, err = tx.Exec(`INSERT INTO user_exchange_point_rates (user_id, rate_id, count) VALUES (?, ?, 1)
+		ON CONFLICT (user_id, rate_id) DO UPDATE SET count = count + 1 WHERE ? = 0 OR count < ?`, userID, rateID, limit, limit)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("exchange %d: limit %d reached: %w", rateID, limit, ErrNotEnough)
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) ReceiveGachaPrize(userID int64, prizeID int64, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO user_gacha_prizes (user_id, prize_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, userID, prizeID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("gacha prize %d already taken: %w", prizeID, ErrNotEnough)
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GachaHistory(userID int64, since time.Time) ([]GachaHistory, error) {
+	rows, err := s.db.Query(`SELECT gacha_series_id, played_at, price_type, price_num, results FROM user_gacha_history
+		WHERE user_id = ? AND played_at >= ? ORDER BY played_at DESC, id DESC`, userID, ms(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []GachaHistory
+	for rows.Next() {
+		var h GachaHistory
+		var at int64
+		var results string
+		if err := rows.Scan(&h.GachaSeriesID, &at, &h.PriceType, &h.PriceNum, &results); err != nil {
+			return nil, err
+		}
+		h.PlayedAt = fromMS(at)
+		if err := json.Unmarshal([]byte(results), &h.Results); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SpendAndGrant(userID int64, itemID int, n int64, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := spendItem(tx, userID, itemID, n, time.Now()); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) PurchaseGacha(userID int64, p *GachaPurchase) (int64, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if p.Jewel > 0 || p.PaidJewel > 0 {
+		var free, apple, google int64
+		if err := tx.QueryRow(`SELECT jewel_free, jewel_paid_apple, jewel_paid_google FROM users WHERE id = ?`, userID).
+			Scan(&free, &apple, &google); err != nil {
+			return 0, err
+		}
+		if p.Jewel > free+apple+google || p.PaidJewel > apple+google || p.Jewel+p.PaidJewel > free+apple+google {
+			return 0, fmt.Errorf("SIsCa %d (paid %d): %w", p.Jewel, p.PaidJewel, ErrNotEnough)
+		}
+		paid := p.PaidJewel + max(p.Jewel-free, 0)
+		free -= min(p.Jewel, free)
+		fromApple := min(paid, apple)
+		apple -= fromApple
+		google -= paid - fromApple
+		if _, err := tx.Exec(`UPDATE users SET jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ? WHERE id = ?`,
+			free, apple, google, userID); err != nil {
+			return 0, err
+		}
+	}
+	if p.TicketNum > 0 {
+		if err := spendItem(tx, userID, p.TicketItemID, p.TicketNum, time.Now()); err != nil {
+			return 0, err
+		}
+	}
+	var st GachaSeriesState
+	err = tx.QueryRow(`SELECT exec_count, paid_day, paid_count, limited_count FROM user_gacha_series
+		WHERE user_id = ? AND gacha_series_id = ?`, userID, p.GachaSeriesID).Scan(&st.ExecCount, &st.PaidDay, &st.PaidCount, &st.LimitedCount)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	st.ExecCount += p.Draws
+	if p.PaidDay != "" {
+		if st.PaidDay != p.PaidDay {
+			st.PaidDay, st.PaidCount = p.PaidDay, 0
+		}
+		if p.PaidLimit > 0 && st.PaidCount >= p.PaidLimit {
+			return 0, fmt.Errorf("gacha %d: %d paid plays today: %w", p.GachaSeriesID, st.PaidCount, ErrNotEnough)
+		}
+		st.PaidCount++
+	}
+	if p.LimitedMax > 0 {
+		if st.LimitedCount >= p.LimitedMax {
+			return 0, fmt.Errorf("gacha %d: played %d times: %w", p.GachaSeriesID, st.LimitedCount, ErrNotEnough)
+		}
+		st.LimitedCount++
+	}
+	if _, err := tx.Exec(`INSERT INTO user_gacha_series (user_id, gacha_series_id, exec_count, paid_day, paid_count, limited_count)
+		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id, gacha_series_id) DO UPDATE SET
+		exec_count = excluded.exec_count, paid_day = excluded.paid_day, paid_count = excluded.paid_count, limited_count = excluded.limited_count`,
+		userID, p.GachaSeriesID, st.ExecCount, st.PaidDay, st.PaidCount, st.LimitedCount); err != nil {
+		return 0, err
+	}
+	var before int64
+	if p.ExchangePointID != 0 {
+		err := tx.QueryRow(`SELECT num FROM user_exchange_points WHERE user_id = ? AND exchange_point_id = ?`, userID, p.ExchangePointID).Scan(&before)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		if p.Points != 0 {
+			if _, err := tx.Exec(`INSERT INTO user_exchange_points (user_id, exchange_point_id, num) VALUES (?, ?, ?)
+				ON CONFLICT (user_id, exchange_point_id) DO UPDATE SET num = num + excluded.num`, userID, p.ExchangePointID, p.Points); err != nil {
+				return 0, err
+			}
+		}
+	}
+	if err := grant(tx, userID, p.Grant); err != nil {
+		return 0, err
+	}
+	results, err := json.Marshal(p.History.Results)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(`INSERT INTO user_gacha_history (user_id, gacha_series_id, played_at, price_type, price_num, results)
+		VALUES (?, ?, ?, ?, ?, ?)`, userID, p.GachaSeriesID, ms(p.History.PlayedAt), p.History.PriceType, p.History.PriceNum, string(results)); err != nil {
+		return 0, err
+	}
+	return before, tx.Commit()
 }
