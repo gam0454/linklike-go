@@ -983,6 +983,13 @@ func grant(tx *sql.Tx, userID int64, g *Grant) error {
 			return err
 		}
 	}
+	for _, m := range g.MusicMastery {
+		if _, err := tx.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, mastery_level, mastery_exp, learned_at)
+			VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, music_id) DO UPDATE SET mastery_level = excluded.mastery_level,
+			mastery_exp = excluded.mastery_exp`, userID, m.MusicID, m.Level, m.Exp, ms(time.Now())); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

@@ -39,6 +39,7 @@ type questStage struct {
 	standard    *gamedata.StandardQuestStagesRecord
 	daily       *gamedata.DailyQuestStagesRecord
 	dream       *gamedata.DreamQuestStagesRecord
+	learning    *gamedata.MusicLearningQuestStagesRecord
 	gradeSquare *gamedata.GradeQuestSquareDatasRecord
 	gradeStage  *gamedata.GradeQuestStagesRecord
 }
@@ -78,6 +79,8 @@ func (s *QuestService) questStage(questType int, stageID int) (*questStage, erro
 		}
 	case questTypeGrade:
 		return s.gradeQuestStage(stageID)
+	case questTypeLearning:
+		return s.learningQuestStage(stageID)
 	default:
 		return nil, fmt.Errorf("quest type %d is not supported: %w", questType, ErrBadRequest)
 	}
@@ -188,6 +191,12 @@ func (s *QuestService) openStage(u *userdata.User, questType int64, stageID int,
 		if open, err = s.gradeStageOpen(u, st); err != nil {
 			return nil, nil, err
 		}
+	case questTypeLearning:
+		ls, err := s.learningState(u)
+		if err != nil {
+			return nil, nil, err
+		}
+		open = s.learningStageOpen(ls, st.learning, now)
 	}
 	if !open {
 		return nil, nil, fmt.Errorf("stage %d of quest type %d is locked: %w", stageID, questType, ErrBadRequest)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
@@ -611,7 +612,14 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 		}
 	}
 	var body []byte
-	if st.Type == questTypeDream {
+	switch st.Type {
+	case questTypeLearning:
+		result, lErr := s.learningResult(u, live, st, before, rec, love, req.PlayReport, g)
+		if lErr != nil {
+			return dto.SetFinishResponse{}, lErr
+		}
+		body, err = json.Marshal(result)
+	case questTypeDream:
 		result := dto.DreamGetResultResponse{
 			StageID:        st.ID,
 			QuestLiveType:  int64(live.QuestType),
@@ -627,22 +635,27 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 			}
 		}
 		body, err = json.Marshal(result)
-	} else {
+	default:
+		level, exp, mErr := s.musicMasteryOf(u, live.MusicID)
+		if mErr != nil {
+			return dto.SetFinishResponse{}, mErr
+		}
 		result := dto.QuestGetResultResponse{
-			QuestLiveType:          int64(live.QuestType),
-			StageID:                st.ID,
-			QuestResult:            cleared,
-			ResultLove:             love,
-			BestLove:               rec.BestLove,
-			BeforeBestLove:         before.BestLove,
-			IsChallengeMode:        live.IsChallenge,
-			MusicID:                live.MusicID,
-			RewardList:             []dto.QuestReward{},
-			PlayReport:             req.PlayReport,
-			MastaryLevelBefore:     1,
-			MastaryLevelAfter:      1,
-			FirstClearFlag:         cleared && before.ClearStatus == 0,
-			FirstCompleteClearFlag: n == st.starMax() && before.ClearStatus < st.starMax(),
+			QuestLiveType:                     int64(live.QuestType),
+			StageID:                           st.ID,
+			QuestResult:                       cleared,
+			ResultLove:                        love,
+			BestLove:                          rec.BestLove,
+			BeforeBestLove:                    before.BestLove,
+			IsChallengeMode:                   live.IsChallenge,
+			MusicID:                           live.MusicID,
+			RewardList:                        []dto.QuestReward{},
+			PlayReport:                        req.PlayReport,
+			MastaryLevelBefore:                int64(level),
+			MastaryLevelAfter:                 int64(level),
+			FirstClearFlag:                    cleared && before.ClearStatus == 0,
+			MastaryLevelTotalExperienceBefore: exp,
+			FirstCompleteClearFlag:            n == st.starMax() && before.ClearStatus < st.starMax(),
 		}
 		if cleared {
 			result.RewardList = drops(st)
@@ -665,7 +678,16 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	if err != nil {
 		return dto.SetFinishResponse{}, err
 	}
-	return dto.SetFinishResponse{QuestLiveType: int64(live.QuestType), QuestResult: cleared, AppliedCampaignTypes: []int{}}, nil
+	return dto.SetFinishResponse{QuestLiveType: int64(live.QuestType), QuestResult: cleared, AppliedCampaignTypes: s.appliedCampaigns(st, cleared, time.Now())}, nil
+}
+
+// appliedCampaigns is the campaigns (the client's CampaignType) a clear of
+// st got at now: a learning live's 習得度 campaign.
+func (s *QuestService) appliedCampaigns(st *questStage, cleared bool, now time.Time) []int {
+	if cleared && st.Type == questTypeLearning && !isExStage(st.learning) && s.learningExpRate(now) > 100 {
+		return []int{int(enums.CampaignTypeLearningLiveExpUp)}
+	}
+	return []int{}
 }
 
 // finishedLive is u's finished live id.
@@ -686,26 +708,44 @@ func (s *QuestService) GetResult(u *userdata.User, req *dto.QuestLiveIDRequest) 
 	if err != nil {
 		return dto.QuestGetResultResponse{}, err
 	}
-	if live.QuestType == questTypeGrade {
-		var d dto.GradeGetResultResponse
-		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+	switch live.QuestType {
+	case questTypeGrade, questTypeDream:
+		level, exp, err := s.musicMasteryOf(u, live.MusicID)
+		if err != nil {
 			return dto.QuestGetResultResponse{}, err
 		}
-		return dto.QuestGetResultResponse{
-			QuestLiveType: d.QuestLiveType, StageID: d.QuestStageID, QuestResult: d.QuestResult, ResultLove: d.ResultLove,
-			MusicID: live.MusicID, RewardList: []dto.QuestReward{}, PlayReport: d.PlayReport,
-			MastaryLevelBefore: 1, MastaryLevelAfter: 1,
-		}, nil
-	}
-	if live.QuestType == questTypeDream {
-		var d dto.DreamGetResultResponse
+		out := dto.QuestGetResultResponse{
+			QuestLiveType: int64(live.QuestType), MusicID: live.MusicID, RewardList: []dto.QuestReward{},
+			MastaryLevelBefore: int64(level), MastaryLevelAfter: int64(level), MastaryLevelTotalExperienceBefore: exp,
+		}
+		if live.QuestType == questTypeGrade {
+			var d dto.GradeGetResultResponse
+			if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+				return dto.QuestGetResultResponse{}, err
+			}
+			out.StageID, out.QuestResult, out.ResultLove, out.PlayReport = d.QuestStageID, d.QuestResult, d.ResultLove, d.PlayReport
+		} else {
+			var d dto.DreamGetResultResponse
+			if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+				return dto.QuestGetResultResponse{}, err
+			}
+			out.StageID, out.QuestResult, out.ResultLove, out.PlayReport = d.StageID, d.IsClear, d.ResultLove, d.PlayReport
+			out.FirstClearFlag = d.FirstClearFlag
+		}
+		return out, nil
+	case questTypeLearning:
+		var d dto.MusicLearningGetResultResponse
 		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
 			return dto.QuestGetResultResponse{}, err
 		}
 		return dto.QuestGetResultResponse{
 			QuestLiveType: d.QuestLiveType, StageID: d.StageID, QuestResult: d.IsClear, ResultLove: d.ResultLove,
+			BestLove: d.BestLove, BeforeBestLove: d.BeforeBestLove, AddStylePoint: int64(d.StylePoint),
 			MusicID: d.MusicID, RewardList: []dto.QuestReward{}, PlayReport: d.PlayReport,
-			MastaryLevelBefore: 1, MastaryLevelAfter: 1, FirstClearFlag: d.FirstClearFlag,
+			MastaryLevelBefore: int64(d.MastaryLevelBefore), MastaryLevelAfter: int64(d.MastaryLevelAfter),
+			MastaryLevelExperience:            int64(d.MastaryLevelExperience),
+			MastaryLevelTotalExperienceBefore: int64(d.MastaryLevelTotalExperienceBefore),
+			FirstClearFlag:                    d.FirstClearFlag,
 		}, nil
 	}
 	var out dto.QuestGetResultResponse
@@ -766,7 +806,7 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 	if err != nil {
 		return dto.SkipQuestResponse{}, err
 	}
-	if st.Type == questTypeDream || st.Type == questTypeGrade {
+	if st.Type == questTypeDream || st.Type == questTypeGrade || (st.learning != nil && st.learning.SkipRestrictedType != learningSkipAllowed) {
 		return dto.SkipQuestResponse{}, fmt.Errorf("stage %d of quest type %d cannot be skipped: %w", st.ID, st.Type, ErrBadRequest)
 	}
 	rec := stages[st.ID]
@@ -786,8 +826,6 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 		UserStamina:          staminaDTO(cur),
 		SkipRewardList:       []dto.SkipRewardList{},
 		TotalSkipRewardList:  []dto.QuestReward{},
-		MasteryLevelBefore:   1,
-		MasteryLevelAfter:    1,
 		RaidStamina:          dto.RaidStamina{StaminaRecoveredTime: now.In(gameDayZone)},
 		EventPointRewardList: []dto.EventPointReward{},
 		AppliedCampaignTypes: []int{},
@@ -808,6 +846,9 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 		}
 		out.AddStylePoint += int64(st.GainStylePoint)
 		s.grantDrops(g, rewards, st.GainStylePoint, fmt.Sprintf("stage %d skip", st.ID))
+	}
+	if err := s.skipMastery(u, st, req.SkipCount, now, &out, g); err != nil {
+		return dto.SkipQuestResponse{}, err
 	}
 	rec.QuestType, rec.StageID = st.Type, st.ID
 	rec.PlayCount += int(req.SkipCount)

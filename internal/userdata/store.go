@@ -182,11 +182,21 @@ type Item struct {
 }
 
 // Grant is rewards given at once: new cards (style and skill levels 0 mean
-// 1; an empty ID gets a new one), item stacks (as AddItem) and free SIsCa.
+// 1; an empty ID gets a new one), item stacks (as AddItem), free SIsCa and
+// musics' new mastery levels and experience.
 type Grant struct {
-	Cards     []Card
-	Items     []Item
-	JewelFree int64
+	Cards        []Card
+	Items        []Item
+	JewelFree    int64
+	MusicMastery []MusicMastery
+}
+
+// MusicMastery is a music's mastery level and all its mastery experience.
+// A music without a record yet is saved as learned.
+type MusicMastery struct {
+	MusicID int
+	Level   int
+	Exp     int64
 }
 
 // Stamina is the user's stored school idol stage stamina: Now as of

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -90,7 +91,7 @@ func TestFanLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := CharacterFan{MemberLevel: 3, MemberExp: 1250, SeasonLevel: 2, SeasonExp: 250}
-	if f := fans[1021]; f != want {
+	if f := fans[1021]; !reflect.DeepEqual(f, want) {
 		t.Fatalf("levels after points = %+v, want %+v", f, want)
 	}
 	if f := fans[1022]; f.MemberLevel != 1 || f.MemberExp != 0 {

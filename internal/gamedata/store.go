@@ -100,6 +100,14 @@ type Store struct {
 	GradeRewards          *OrderedMap[int, *GradeRewardsRecord]
 	GradeRewardDatas      map[int][]GradeRewardDatasRecord // by grade reward, in id order
 	GradeAddSkills        map[int64]*GradeAddSkillsRecord
+
+	// Music learning (learning lives) and music mastery.
+	LearningSeries            *OrderedMap[int, *MusicLearningQuestSeriesRecord]
+	LearningStages            *OrderedMap[int, *MusicLearningQuestStagesRecord]
+	LearningReleaseConditions map[int][]LearningLiveReleaseConditionsRecord // by stage, in id order
+	MusicMasteryLevels        map[int][]MusicMasteryLevelsRecord            // by music, by level
+	Campaigns                 []CampaignRecord                              // in id order
+
 	GachaCampaigns        []GachaCampaignsRecord       // in id order
 	ExchangePointConverts []ExchangePointConvertRecord // in id order
 
@@ -281,6 +289,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadGrade(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadLearning(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadQuests(masterDir); err != nil {

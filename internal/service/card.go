@@ -357,15 +357,3 @@ func (s *CardService) NotifyAutoDeck(u *userdata.User) (dto.Empty, error) {
 	}
 	return dto.Empty{}, nil
 }
-
-// characterBonus is a character's live bonuses for u. The music mastery
-// bonus and love correction are fixed (their source is not known yet).
-func characterBonus(characterID int, fan CharacterFan) dto.CharacterBonus {
-	return dto.CharacterBonus{
-		CharacterID:           characterID,
-		MusicMasteryBonus:     12,
-		LoveCorrectionValue:   60,
-		MusicMasteryBonusList: []dto.MusicMasteryBonus{},
-		SeasonFanLevel:        int64(fan.SeasonLevel),
-	}
-}

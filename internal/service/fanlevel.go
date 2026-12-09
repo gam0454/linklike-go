@@ -16,6 +16,7 @@ type CharacterFan struct {
 	MemberExp   int64 // all-time fan points
 	SeasonLevel int
 	SeasonExp   int64 // fan points of the current season
+	Mastery     characterMastery
 }
 
 // FanLevelService grants fan points and turns the recorded points into
@@ -58,6 +59,10 @@ func (s *FanLevelService) Levels(u *userdata.User) (map[int]CharacterFan, int, e
 	if err != nil {
 		return nil, 0, err
 	}
+	mastery, err := userCharacterMasteries(s.store, s.users, u, time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
 	out := make(map[int]CharacterFan)
 	for _, id := range s.Characters() {
 		e := exp[id]
@@ -66,6 +71,7 @@ func (s *FanLevelService) Levels(u *userdata.User) (map[int]CharacterFan, int, e
 			MemberExp:   e.Member,
 			SeasonLevel: s.store.SeasonFanLevel(seasonID, e.Season),
 			SeasonExp:   e.Season,
+			Mastery:     mastery[id],
 		}
 	}
 	return out, seasonID, nil
