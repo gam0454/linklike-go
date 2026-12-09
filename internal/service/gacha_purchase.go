@@ -6,6 +6,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -15,19 +17,23 @@ import (
 	"link-like-lovelive/internal/util"
 )
 
-// Gacha odds. They are in no data source: the rarity rates are the
-// published ones (UR 3%, SR 18%, R 79%; a gacha with mSR cards, such as
-// DREAM INTERLUDE COLLECTION, has mUR 3%, SR 9%, mSR 9%, R 79%). LR and the
-// other rarities above UR share the UR rate, mUR is UR. Within a rarity a
-// card is as likely as any other, except that pick up cards (the gacha's
-// PickUpCardSeriesID1-6) share half of the rate between them. The last card
-// of a 10-card play is SR or better: the R rate is left out there.
+// Gacha odds. They are in no data source; these are the published ones
+// (in game and on the llll wiki): LR 1%, UR and mUR 3%, SR and mSR 18%, R
+// the rest (79%, or 78% with LR); a pool with both UR and mUR (or SR and
+// mSR) splits the rate in half between them. DR and the other rarities
+// above UR share the UR rate. Within a rarity a card is as likely as any
+// other, except that pick up cards (the gacha's PickUpCardSeriesID1-6)
+// share half of the rate between them (two UR pick ups: 0.75% each), and a
+// lone pick up card gets a third of it (UR 1%, SR 6%). The last card of a 10-card play is SR
+// or better: the R rate goes to SR (and mSR) there.
 const (
-	gachaRateTop = 3.0  // UR and above (mUR)
-	gachaRateSR  = 18.0 // SR, or SR and mSR when the pool has mSR
-	gachaRateR   = 79.0
+	gachaRateTop = 3.0  // UR and mUR
+	gachaRateLR  = 1.0  // LR
+	gachaRateSR  = 18.0 // SR and mSR
 	// gachaPickupShare is the part of a rarity's rate its pick up cards get.
 	gachaPickupShare = 0.5
+	// gachaLonePickupShare is the part a rarity's only pick up card gets.
+	gachaLonePickupShare = 1.0 / 3
 	// gachaGuaranteeDraws is the play size whose last card is SR or better.
 	gachaGuaranteeDraws = 10
 	// gachaOddsScale is the unit of the odds the client is sent:
@@ -37,6 +43,22 @@ const (
 	petalCoinItemID = 3007001
 )
 
+// gachaRateOverride is a gacha whose odds differ from the usual: Top is its
+// UR (and mUR) rate, NoPickup that its pick up cards are drawn as any
+// other, Pickup the rate of each pick up card. Zero values are the usual.
+type gachaRateOverride struct {
+	Top      float64
+	NoPickup bool
+	Pickup   float64
+}
+
+// gachaRateOverrides are the open gachas with odds of their own (llll
+// wiki, ガチャ/<gacha> pages).
+var gachaRateOverrides = map[int]gachaRateOverride{
+	1050316: {Top: 6, NoPickup: true}, // 2025/H2 STANDARD COLLECTION: UR doubled, no pick up
+	1050509: {Pickup: 0.75},           // 2025 GRADUATION LIMITED COLLECTION vol.5: 3 pick ups at 0.75%
+}
+
 // gachaTier is a group of rarities drawn at one rate.
 type gachaTier int
 
@@ -44,7 +66,9 @@ const (
 	gachaTierR gachaTier = iota
 	gachaTierSR
 	gachaTierMSR
-	gachaTierTop
+	gachaTierTop // UR, and DR, BR …
+	gachaTierMUR
+	gachaTierLR
 )
 
 func cardGachaTier(rarity int) gachaTier {
@@ -55,6 +79,10 @@ func cardGachaTier(rarity int) gachaTier {
 		return gachaTierSR
 	case enums.RarityMSR:
 		return gachaTierMSR
+	case enums.RarityMUR:
+		return gachaTierMUR
+	case enums.RarityLR:
+		return gachaTierLR
 	}
 	return gachaTierTop
 }
@@ -99,14 +127,12 @@ type gachaOdds struct {
 // odds is the chance of each card of gacha g's pool (pool order), for any
 // card (guaranteed false) or the last card of a 10-card play.
 func (s *GachaService) odds(g *gamedata.GachaSeriesRecord, guaranteed bool) []gachaOdds {
-	pickup := map[int]bool{}
-	for _, id := range []int{g.PickUpCardSeriesID1, g.PickUpCardSeriesID2, g.PickUpCardSeriesID3,
-		g.PickUpCardSeriesID4, g.PickUpCardSeriesID5, g.PickUpCardSeriesID6} {
-		if id != 0 {
-			pickup[id] = true
-		}
+	over := gachaRateOverrides[g.ID]
+	pickup := s.pickupSeries(g)
+	if over.NoPickup {
+		pickup = nil
 	}
-	var out []gachaOdds
+	var all []gachaOdds
 	type group struct{ cards, pickups int }
 	groups := map[gachaTier]*group{}
 	for _, id := range s.store.GachaPools[g.ID] {
@@ -115,9 +141,6 @@ func (s *GachaService) odds(g *gamedata.GachaSeriesRecord, guaranteed bool) []ga
 			continue
 		}
 		o := gachaOdds{CardDatasID: id, Card: c, Tier: cardGachaTier(c.Rarity), Pickup: pickup[c.CardSeriesID]}
-		if guaranteed && o.Tier == gachaTierR {
-			continue
-		}
 		if groups[o.Tier] == nil {
 			groups[o.Tier] = &group{}
 		}
@@ -125,10 +148,18 @@ func (s *GachaService) odds(g *gamedata.GachaSeriesRecord, guaranteed bool) []ga
 		if o.Pickup {
 			groups[o.Tier].pickups++
 		}
-		out = append(out, o)
+		all = append(all, o)
 	}
-	rates := map[gachaTier]float64{gachaTierTop: gachaRateTop, gachaTierSR: gachaRateSR, gachaTierR: gachaRateR}
-	if groups[gachaTierMSR] != nil {
+	top := gachaRateTop
+	if over.Top > 0 {
+		top = over.Top
+	}
+	rates := map[gachaTier]float64{gachaTierLR: gachaRateLR, gachaTierTop: top, gachaTierMUR: top,
+		gachaTierSR: gachaRateSR, gachaTierMSR: gachaRateSR}
+	if groups[gachaTierTop] != nil && groups[gachaTierMUR] != nil {
+		rates[gachaTierTop], rates[gachaTierMUR] = top/2, top/2
+	}
+	if groups[gachaTierSR] != nil && groups[gachaTierMSR] != nil {
 		rates[gachaTierSR], rates[gachaTierMSR] = gachaRateSR/2, gachaRateSR/2
 	}
 	total := 0.0
@@ -139,16 +170,58 @@ func (s *GachaService) odds(g *gamedata.GachaSeriesRecord, guaranteed bool) []ga
 		}
 		total += r
 	}
-	for i := range out {
-		o := &out[i]
+	if groups[gachaTierR] != nil { // R is the rest
+		rates[gachaTierR] = 100 - total
+		total = 100
+	}
+	if guaranteed { // R's rate goes to SR (and mSR)
+		var to []gachaTier
+		for _, t := range []gachaTier{gachaTierSR, gachaTierMSR} {
+			if groups[t] != nil {
+				to = append(to, t)
+			}
+		}
+		for _, t := range to {
+			rates[t] += rates[gachaTierR] / float64(len(to))
+		}
+		if len(to) == 0 {
+			total -= rates[gachaTierR]
+		}
+		delete(rates, gachaTierR)
+	}
+	var out []gachaOdds
+	for _, o := range all {
 		gr, rate := groups[o.Tier], rates[o.Tier]*100/total
+		if rate == 0 {
+			continue
+		}
+		pickRate := rate * gachaPickupShare / float64(gr.pickups)
+		if gr.pickups == 1 {
+			pickRate = rate * gachaLonePickupShare
+		}
+		if over.Pickup > 0 {
+			pickRate = min(over.Pickup*100/total, rate/float64(max(gr.pickups, 1)))
+		}
 		switch {
 		case gr.pickups == 0 || gr.pickups == gr.cards:
 			o.Prob = rate / float64(gr.cards)
 		case o.Pickup:
-			o.Prob = rate * gachaPickupShare / float64(gr.pickups)
+			o.Prob = pickRate
 		default:
-			o.Prob = rate * (1 - gachaPickupShare) / float64(gr.cards-gr.pickups)
+			o.Prob = (rate - pickRate*float64(gr.pickups)) / float64(gr.cards-gr.pickups)
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// pickupSeries is gacha g's pick up card series.
+func (s *GachaService) pickupSeries(g *gamedata.GachaSeriesRecord) map[int]bool {
+	out := map[int]bool{}
+	for _, id := range []int{g.PickUpCardSeriesID1, g.PickUpCardSeriesID2, g.PickUpCardSeriesID3,
+		g.PickUpCardSeriesID4, g.PickUpCardSeriesID5, g.PickUpCardSeriesID6} {
+		if id != 0 {
+			out[id] = true
 		}
 	}
 	return out
@@ -169,17 +242,48 @@ func drawCard(odds []gachaOdds) gachaOdds {
 	return odds[len(odds)-1]
 }
 
-// giftItems is the gifts of each item rarity a gift bonus gives now: those
-// that one member at school (the three newest classes; a class's year
-// starts in April) likes best.
-func (s *GachaService) giftItems(now time.Time) map[int][]*gamedata.ItemsRecord {
-	jst := now.In(gameDayZone)
-	year := jst.Year()
-	if jst.Month() < time.April {
-		year--
+// giftItems is the gifts of each item rarity a gift bonus of gacha g gives
+// now: those its pick up cards' members (a unit card's members) like best;
+// for a gacha without pick ups, those the members at school (the three
+// newest classes; a class's year starts in April) like best.
+func (s *GachaService) giftItems(g *gamedata.GachaSeriesRecord, now time.Time) map[int][]*gamedata.ItemsRecord {
+	if s.store.Characters == nil {
+		return nil
 	}
-	generation := 103 + year - 2023 // 103期 is the class of 2023
-	best := map[int][]int{}         // item: characters liking it best
+	members := map[int]bool{}
+	pickup := s.pickupSeries(g)
+	for _, id := range s.store.GachaPools[g.ID] {
+		c := s.store.CardData(id)
+		if c == nil || !pickup[c.CardSeriesID] {
+			continue
+		}
+		ch, ok := s.store.Characters.Get(c.CharactersID)
+		if !ok {
+			continue
+		}
+		if ch.ContainedCharacters == "" {
+			members[ch.ID] = true
+		}
+		for _, m := range strings.Split(ch.ContainedCharacters, ",") {
+			if id, err := strconv.Atoi(strings.TrimSpace(m)); err == nil {
+				members[id] = true
+			}
+		}
+	}
+	if len(members) == 0 {
+		jst := now.In(gameDayZone)
+		year := jst.Year()
+		if jst.Month() < time.April {
+			year--
+		}
+		generation := 103 + year - 2023 // 103期 is the class of 2023
+		for _, ch := range s.store.Characters.Values() {
+			if ch.GenerationsID >= generation-2 && ch.GenerationsID <= generation {
+				members[ch.ID] = true
+			}
+		}
+	}
+	best := map[int][]int{} // item: characters liking it best
 	for _, f := range s.store.FavoriteGifts {
 		if f.FavoriteRank == 2 {
 			best[f.ItemsID] = append(best[f.ItemsID], f.CharactersID)
@@ -187,11 +291,7 @@ func (s *GachaService) giftItems(now time.Time) map[int][]*gamedata.ItemsRecord 
 	}
 	out := map[int][]*gamedata.ItemsRecord{}
 	for id, chars := range best {
-		if len(chars) != 1 || s.store.Characters == nil {
-			continue
-		}
-		c, ok := s.store.Characters.Get(chars[0])
-		if !ok || c.GenerationsID < generation-2 || c.GenerationsID > generation {
+		if len(chars) != 1 || !members[chars[0]] {
 			continue
 		}
 		if it, ok := s.store.Items.Get(id); ok {
@@ -303,7 +403,7 @@ func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRe
 	}
 	var gifts map[int][]*gamedata.ItemsRecord
 	if p := s.store.GachaPrices[g.ID]; p != nil && p.GiftBonus {
-		gifts = s.giftItems(now)
+		gifts = s.giftItems(g, now)
 	}
 
 	grant := &userdata.Grant{}
@@ -501,7 +601,7 @@ func (s *GachaService) GetLotteryChance(u *userdata.User, req *dto.GachaGetLotte
 	resp := dto.GachaGetLotteryChanceResponse{GachaProbList: []dto.GachaProb{}, GachaBonusProbList: []dto.GachaBonusProb{}}
 	var gifts map[int][]*gamedata.ItemsRecord
 	if p := s.store.GachaPrices[g.ID]; p != nil && p.GiftBonus {
-		gifts = s.giftItems(now)
+		gifts = s.giftItems(g, now)
 	}
 	order := map[int]int{}
 	for i, id := range s.store.GachaPools[g.ID] {
@@ -545,7 +645,7 @@ func (s *GachaService) Detail(id int) (dto.GetGachaDetailResponse, error) {
 	resp := dto.GetGachaDetailResponse{Title: g.GachaSeriesName, Giftless: &giftless, Paidlimited: &paidLimited, Notice: g.NoticeText, Rates: []dto.Rate{}}
 	var gifts map[int][]*gamedata.ItemsRecord
 	if !giftless {
-		gifts = s.giftItems(now)
+		gifts = s.giftItems(g, now)
 	}
 	for _, sec := range s.oddsSections(g) {
 		rate := dto.Rate{Min: sec.min, Max: sec.max, Rarities: []dto.RarityOdds{}, Cards: []dto.CardOdds{}, Items: []dto.ItemOdds{}}
