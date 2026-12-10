@@ -1092,8 +1092,8 @@ type Store interface {
 	// posts chat.
 	UpdateCircle(c *Circle, chat *CircleChat) error
 	// DissolveCircle deletes circle id with its members, invitations and
-	// chats.
-	DissolveCircle(id string) error
+	// chats, and records now as when user by (0: nobody) left a circle.
+	DissolveCircle(id string, by int64) error
 	// UserCircle returns the user's circle membership (ErrNotFound if the
 	// user is in none).
 	UserCircle(userID int64) (*CircleMember, error)
@@ -1105,8 +1105,12 @@ type Store interface {
 	// user is in a circle already, ErrFull if the circle has max members.
 	JoinCircle(id string, userID int64, max int, chat *CircleChat) error
 	// LeaveCircle takes the user out of their circle and posts chat
-	// (ErrNotFound if the user is in none).
-	LeaveCircle(userID int64, chat *CircleChat) error
+	// (ErrNotFound if the user is in none). record keeps now as when the
+	// user left a circle.
+	LeaveCircle(userID int64, chat *CircleChat, record bool) error
+	// CircleLeftAt is when the user last left or dissolved a circle (zero
+	// if never).
+	CircleLeftAt(userID int64) (time.Time, error)
 	// SetCirclePositions sets the position of each user (all members of
 	// one circle) and posts chat.
 	SetCirclePositions(positions map[int64]int, chat *CircleChat) error

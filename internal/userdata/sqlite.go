@@ -669,6 +669,11 @@ var migrations = []string{
 		days     INTEGER NOT NULL,
 		last_day TEXT    NOT NULL
 	);`,
+	// 43: when a user last left or dissolved a circle (the rejoin wait).
+	`CREATE TABLE user_circle_leaves (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		left_at INTEGER NOT NULL
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix

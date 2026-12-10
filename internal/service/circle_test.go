@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -213,5 +214,52 @@ func TestCircleChatAndDonation(t *testing.T) {
 	}
 	if _, err := s.GetChatLogList(&userdata.User{ID: 999, PlayerID: "NONE"}, CircleChatLogQuery{}); !errors.Is(err, ErrBadRequest) {
 		t.Fatal("chat of no circle:", err)
+	}
+}
+
+// Leaving or dissolving a circle keeps the player from joining or founding
+// one for 24 hours (official 401 06036_011307); being put out does not.
+func TestCircleRejoinWait(t *testing.T) {
+	s, _, me, other, third := newCircleTest(t)
+	isWait := func(err error) bool {
+		var apiErr *APIError
+		return errors.As(err, &apiErr) && apiErr.Status == 401 && apiErr.Code == "06036_011307"
+	}
+	a, err := s.SetCreate(me, &dto.CircleSetCreateRequest{GuildSetting: circleSetting("a", enums.GuildPolicyRecruitingAutomaticApproval)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.SetCreate(other, &dto.CircleSetCreateRequest{GuildSetting: circleSetting("b", enums.GuildPolicyRecruitingAutomaticApproval)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.SetJoin(third, &dto.CircleKeyRequest{SearchGuildKey: a.CircleInfo.SearchGuildKey}); err != nil || !r.Result {
+		t.Fatal(r, err)
+	}
+	// ME puts THIRD out: THIRD may join again at once.
+	if r, err := s.SetExpulsion(me, &dto.CirclePlayerRequest{PlayerID: "THIRD"}); err != nil || !r.Result {
+		t.Fatal(r, err)
+	}
+	if r, err := s.SetJoin(third, &dto.CircleKeyRequest{SearchGuildKey: b.CircleInfo.SearchGuildKey}); err != nil || !r.Result {
+		t.Fatal("an expelled player could not join:", r, err)
+	}
+	// THIRD leaves, ME dissolves: both wait.
+	if r, err := s.SetOut(third); err != nil || !r.Result {
+		t.Fatal(r, err)
+	}
+	if _, err := s.SetJoin(third, &dto.CircleKeyRequest{SearchGuildKey: b.CircleInfo.SearchGuildKey}); !isWait(err) {
+		t.Fatal("joined right after leaving:", err)
+	}
+	if r, err := s.SetDissolution(me); err != nil || !r.Result {
+		t.Fatal(r, err)
+	}
+	if _, err := s.SetJoin(me, &dto.CircleKeyRequest{SearchGuildKey: b.CircleInfo.SearchGuildKey}); !isWait(err) {
+		t.Fatal("joined right after dissolving:", err)
+	}
+	if _, err := s.SetCreate(me, &dto.CircleSetCreateRequest{GuildSetting: circleSetting("c", 1)}); !isWait(err) {
+		t.Fatal("founded right after dissolving:", err)
+	}
+	if err := s.checkRejoinWait("test", me, time.Now().Add(circleRejoinWait+time.Minute)); err != nil {
+		t.Fatal("still waiting after 24 hours:", err)
 	}
 }

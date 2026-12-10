@@ -42,3 +42,16 @@ func errConnectUserInfo(reason error) *APIError {
 		Err:     reason,
 	}
 }
+
+// errCircleWait is what the game server answers to joining or founding a
+// circle within circleRejoinWait of leaving or dissolving one. The message
+// has a literal \\n, as the official body.
+func errCircleWait(reason error) *APIError {
+	return &APIError{
+		Status:  http.StatusUnauthorized,
+		Code:    "06036_011307",
+		Message: "一定時間が経過するまで\\n実行できません。",
+		Title:   "サークル操作実行エラー",
+		Err:     reason,
+	}
+}

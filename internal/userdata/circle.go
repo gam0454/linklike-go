@@ -192,12 +192,17 @@ func (s *SQLiteStore) UpdateCircle(c *Circle, chat *CircleChat) error {
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) DissolveCircle(id string) error {
+func (s *SQLiteStore) DissolveCircle(id string, by int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if by != 0 {
+		if err := recordCircleLeave(tx, by); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{
 		`DELETE FROM circle_chats WHERE circle_id = ?`,
 		`DELETE FROM circle_invitations WHERE circle_id = ?`,
@@ -281,12 +286,36 @@ func (s *SQLiteStore) JoinCircle(id string, userID int64, max int, chat *CircleC
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) LeaveCircle(userID int64, chat *CircleChat) error {
+// recordCircleLeave keeps now as when the user left a circle.
+func recordCircleLeave(tx *sql.Tx, userID int64) error {
+	_, err := tx.Exec(`INSERT INTO user_circle_leaves (user_id, left_at) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET left_at = excluded.left_at`, userID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) CircleLeftAt(userID int64) (time.Time, error) {
+	var at int64
+	err := s.db.QueryRow(`SELECT left_at FROM user_circle_leaves WHERE user_id = ?`, userID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return fromMS(at), nil
+}
+
+func (s *SQLiteStore) LeaveCircle(userID int64, chat *CircleChat, record bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if record {
+		if err := recordCircleLeave(tx, userID); err != nil {
+			return err
+		}
+	}
 	res, err := tx.Exec(`DELETE FROM circle_members WHERE user_id = ?`, userID)
 	if err != nil {
 		return err

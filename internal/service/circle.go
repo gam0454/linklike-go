@@ -411,8 +411,30 @@ func guildSetting(api, raw string) (*dto.CircleGuildSetting, error) {
 	return &g, nil
 }
 
-// SetCreate is circle/set_create: u founds a circle and leads it.
+// circleRejoinWait is how long leaving or dissolving a circle keeps the
+// player from joining or founding one (the client's leave and dissolve
+// dialogs: 24時間経過するまでサークルの加入、設立が制限されます).
+const circleRejoinWait = 24 * time.Hour
+
+// checkRejoinWait fails with the official error while u's rejoin wait
+// runs.
+func (s *CircleService) checkRejoinWait(api string, u *userdata.User, now time.Time) error {
+	left, err := s.users.CircleLeftAt(u.ID)
+	if err != nil {
+		return err
+	}
+	if !left.IsZero() && now.Before(left.Add(circleRejoinWait)) {
+		return errCircleWait(fmt.Errorf("%s: player %s left a circle at %s", api, u.PlayerID, left.Format(time.RFC3339)))
+	}
+	return nil
+}
+
+// SetCreate is circle/set_create: u founds a circle and leads it, unless
+// u left or dissolved one within circleRejoinWait.
 func (s *CircleService) SetCreate(u *userdata.User, req *dto.CircleSetCreateRequest) (dto.CircleSetCreateResponse, error) {
+	if err := s.checkRejoinWait("circle/set_create", u, time.Now()); err != nil {
+		return dto.CircleSetCreateResponse{}, err
+	}
 	g, err := guildSetting("circle/set_create", req.GuildSetting)
 	if err != nil {
 		return dto.CircleSetCreateResponse{}, err
@@ -478,7 +500,7 @@ func (s *CircleService) SetDissolution(u *userdata.User) (dto.CircleResultRespon
 	if err != nil {
 		return circleResult(false), err
 	}
-	err = s.users.DissolveCircle(c.ID)
+	err = s.users.DissolveCircle(c.ID, u.ID)
 	return circleResult(err == nil), err
 }
 
@@ -506,6 +528,9 @@ func (s *CircleService) SetJoin(u *userdata.User, req *dto.CircleKeyRequest) (dt
 		return circleResult(false), err
 	} else if m != nil {
 		return circleResult(false), fmt.Errorf("circle/set_join: player %s is in a circle already: %w", u.PlayerID, ErrBadRequest)
+	}
+	if err := s.checkRejoinWait("circle/set_join", u, time.Now()); err != nil {
+		return circleResult(false), err
 	}
 	inv, err := s.users.CircleInvitationOf(c.ID, u.ID)
 	if err != nil && !errors.Is(err, userdata.ErrNotFound) {
@@ -571,6 +596,9 @@ func (s *CircleService) circleInvitation(api string, u *userdata.User, id string
 func (s *CircleService) SetApproveInvite(u *userdata.User, req *dto.CircleInvitationRequest) (dto.CircleResultResponse, error) {
 	_, c, err := s.ownInvitation("circle/set_approve_invite", u, req.DGuildInvitationsID, userdata.CircleInvite)
 	if err != nil {
+		return circleResult(false), err
+	}
+	if err := s.checkRejoinWait("circle/set_approve_invite", u, time.Now()); err != nil {
 		return circleResult(false), err
 	}
 	return s.join(u, c)
@@ -694,10 +722,10 @@ func (s *CircleService) SetOut(u *userdata.User) (dto.CircleResultResponse, erro
 		if c.MemberNum > 1 {
 			return circleResult(false), nil
 		}
-		err = s.users.DissolveCircle(c.ID)
+		err = s.users.DissolveCircle(c.ID, u.ID)
 		return circleResult(err == nil), err
 	}
-	err = s.users.LeaveCircle(u.ID, systemChat(c, enums.ChatTypeCircleMemberOut, u.ID, ""))
+	err = s.users.LeaveCircle(u.ID, systemChat(c, enums.ChatTypeCircleMemberOut, u.ID, ""), true)
 	return circleResult(err == nil), err
 }
 
@@ -716,7 +744,7 @@ func (s *CircleService) SetExpulsion(u *userdata.User, req *dto.CirclePlayerRequ
 		(me.Position == int(enums.PositionTypeSubLeader) && target.Position != int(enums.PositionTypeMember)) {
 		return circleResult(false), fmt.Errorf("circle/set_expulsion: player %s cannot put out player %s: %w", u.PlayerID, req.PlayerID, ErrBadRequest)
 	}
-	err = s.users.LeaveCircle(target.User.ID, systemChat(c, enums.ChatTypeCircleMemberOut, target.User.ID, ""))
+	err = s.users.LeaveCircle(target.User.ID, systemChat(c, enums.ChatTypeCircleMemberOut, target.User.ID, ""), false)
 	return circleResult(err == nil), err
 }
 
