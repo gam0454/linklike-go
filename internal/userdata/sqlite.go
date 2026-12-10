@@ -612,6 +612,33 @@ var migrations = []string{
 		created_at INTEGER NOT NULL
 	);
 	CREATE INDEX circle_chats_circle ON circle_chats (circle_id, order_id);`,
+	// 38: Box events: per event the lives whose box is not drawn yet, the
+	// bonus box and special reward progress and the boxes drawn on day
+	// (for drop limits); per box item how often it was drawn; the special
+	// rewards received in order.
+	`CREATE TABLE user_box_events (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		event_id INTEGER NOT NULL,
+		chances INTEGER NOT NULL DEFAULT 0,
+		additional_point INTEGER NOT NULL DEFAULT 0,
+		special_point INTEGER NOT NULL DEFAULT 0,
+		day TEXT NOT NULL DEFAULT '',
+		day_count INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, event_id)
+	);
+	CREATE TABLE user_box_event_items (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		box_item_id INTEGER NOT NULL,
+		count INTEGER NOT NULL,
+		PRIMARY KEY (user_id, box_item_id)
+	);
+	CREATE TABLE user_box_event_specials (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		event_id INTEGER NOT NULL,
+		seq INTEGER NOT NULL,
+		reward_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, event_id, seq)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix

@@ -42,8 +42,12 @@ type Store struct {
 	ChapterPointRewards       map[int][]ChapterPointRewardsRecord       // by chapter id, by point
 	ChapterPointRewardDetails map[int][]ChapterPointRewardDetailsRecord // by chapter point reward id
 	ChapterPortals            []ChapterPortalDatasRecord
-	Emojis                    []EmojisRecord                                  // in order id order
-	EmojiCategories           []EmojiCategoryRecord                           // in order id order
+	Emojis                    []EmojisRecord        // in order id order
+	EmojiCategories           []EmojiCategoryRecord // in order id order
+	BoxEventSeries            map[int]*BoxEventSeriesRecord
+	BoxDatas                  map[int][]BoxDatasRecord                        // by box event, in id order
+	BoxItemDatas              map[int][]BoxItemDatasRecord                    // by box, in id order
+	SpecialRewardProgress     map[int][]SpecialRewardProgressDatasRecord      // by box event, in order id order
 	cardLevels                map[[2]int]*CardLevelsRecord                    // by {level table, level}
 	CardSkillLevelUpMaterials map[[3]int]*CardSkillLevelUpMaterialsRecord     // by {card series, skill type, from level}
 	CardLimitBreakMaterials   map[[2]int]*CardLimitBreakMaterialsRecord       // by {card series, limit break times}
@@ -351,6 +355,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadEmojis(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadBoxEvents(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadLoginBonuses(masterDir); err != nil {

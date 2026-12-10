@@ -209,6 +209,9 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 	if err := s.users.SaveLiveResult(u.ID, result); err != nil {
 		return resp, err
 	}
+	if err := addBoxDropChances(s.store, s.users, u, now); err != nil {
+		return resp, err
+	}
 
 	if rewards == nil {
 		rewards = []dto.RhythmGameReward{}

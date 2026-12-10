@@ -1146,7 +1146,33 @@ type Store interface {
 	// received since last asked (0, 0 if none).
 	TakeCircleItemResult(userID int64) (itemID, num int, err error)
 
+	// BoxEvent returns the user's state in box event eventID (zero if
+	// never played).
+	BoxEvent(userID int64, eventID int) (*BoxEventState, error)
+	// AddBoxDropChance gives the user one more box draw in box event
+	// eventID.
+	AddBoxDropChance(userID int64, eventID int) error
+	// SaveBoxDraw uses chances draws of box event eventID (ErrNotEnough,
+	// and nothing changed, if fewer are left), saves st's progress and
+	// day count, counts the box items drawn and grants g.
+	SaveBoxDraw(userID int64, eventID, chances int, st *BoxEventState, drawn []int, g *Grant) error
+	// ReceiveBoxSpecialRewards records special rewards ids received (in
+	// order) after the received ones before and grants g; ErrConflict (and
+	// nothing changed) if other rewards were received meanwhile.
+	ReceiveBoxSpecialRewards(userID int64, eventID int, received int, ids []int, g *Grant) error
+
 	Close() error
+}
+
+// BoxEventState is a player's progress in a box event.
+type BoxEventState struct {
+	Chances          int // lives played whose box is not drawn yet
+	AdditionalPoint  int // toward the bonus box
+	SpecialPoint     int // boxes counted toward the special rewards
+	Day              string
+	DayCount         int         // boxes drawn on Day
+	ItemCounts       map[int]int // by box item, how often drawn (every box item)
+	ReceivedSpecials []int       // special rewards received, in order
 }
 
 // Circle is a circle (guild); MemberNum counts its members.

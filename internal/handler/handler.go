@@ -23,6 +23,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerActivityRecord(mux, store, users)
 	registerAnnounce(mux)
 	registerArchive(mux, store)
+	registerBoxEvent(mux, store, users)
 	registerCard(mux, store, users, fan)
 	registerItem(mux, store, users)
 	registerMission(mux, store, users)
