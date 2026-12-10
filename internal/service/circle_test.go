@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -142,8 +143,18 @@ func TestCircleLifecycle(t *testing.T) {
 			t.Fatal(types)
 		}
 	}
-	if len(chats.CommenterInfoList) != 3 || chats.LatestChatOrderID != chats.CircleChatLogList[len(want)-1].OrderID {
-		t.Fatal(chats.CommenterInfoList, chats.LatestChatOrderID)
+	// Notices, as officially: no id, player or time, the player named in
+	// the comment, and no commenters.
+	if len(chats.CommenterInfoList) != 0 || chats.LatestChatOrderID != chats.CircleChatLogList[len(want)-1].OrderID || chats.PollingInterval != 5000 {
+		t.Fatal(chats.CommenterInfoList, chats.LatestChatOrderID, chats.PollingInterval)
+	}
+	for _, c := range chats.CircleChatLogList {
+		if c.DChatDatasID != "" || c.PlayerID != "" || c.CreateTime != nil || !strings.HasSuffix(c.Comment, "ました") {
+			t.Fatalf("notice = %+v", c)
+		}
+	}
+	if c := chats.CircleChatLogList[len(want)-2]; c.Comment != "thirdがサークルに加入しました" {
+		t.Fatalf("join notice = %q", c.Comment)
 	}
 
 	if r, err := s.SetDissolution(other); err != nil || !r.Result {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strconv"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -22,7 +21,7 @@ const (
 	circleListPageSize     = 20
 	circleListMaxPages     = 10
 	circleChatLogNum       = 100
-	circlePollingInterval  = 5
+	circlePollingInterval  = 5000 // milliseconds, as officially
 	circleItemRequestHours = 24
 )
 
@@ -393,10 +392,36 @@ func (s *CircleService) GetInviteAndJoinInfo(u *userdata.User, req *dto.CircleKe
 	return out, nil
 }
 
-// systemChat is a chat the server posts in circle c about player userID.
+// systemChat is a chat posted in circle c by player userID.
 func systemChat(c *userdata.Circle, t enums.ChatType, userID int64, comment string) *userdata.CircleChat {
 	return &userdata.CircleChat{ID: util.NewUUID(), CircleID: c.ID, Type: int(t), UserID: userID, Comment: comment}
 }
+
+// circleNoticeTexts are the texts of the circle notices (chat types 11 and
+// up) about a player. Officially a notice is the whole sentence with the
+// player's name; the create and profile texts are from captures.
+var circleNoticeTexts = map[enums.ChatType]string{
+	enums.ChatTypeCircleCreate:         "%sがサークルを設立しました",
+	enums.ChatTypeCircleSetSetting:     "%sがサークルプロフィールを変更しました",
+	enums.ChatTypeCircleMemberJoin:     "%sがサークルに加入しました",
+	enums.ChatTypeCircleMemberOut:      "%sがサークルを脱退しました",
+	enums.ChatTypeCircleTransferLeader: "%sがリーダーになりました",
+}
+
+// circlePositionTexts are the set position notices by the new position.
+var circlePositionTexts = map[enums.PositionType]string{
+	enums.PositionTypeSubLeader: "%sがサブリーダーになりました",
+	enums.PositionTypeMember:    "%sがメンバーになりました",
+}
+
+// noticeChat is the notice of type t about player p in circle c.
+func noticeChat(c *userdata.Circle, t enums.ChatType, p *userdata.User) *userdata.CircleChat {
+	return systemChat(c, t, p.ID, fmt.Sprintf(circleNoticeTexts[t], p.Name))
+}
+
+// isCircleNotice tells whether chat type t is a notice: it is sent with no
+// id, player or time, like the official ones.
+func isCircleNotice(t int) bool { return t >= int(enums.ChatTypeCircleCreate) }
 
 // guildSetting reads and checks the circle settings JSON of api.
 func guildSetting(api, raw string) (*dto.CircleGuildSetting, error) {
@@ -454,7 +479,7 @@ func (s *CircleService) SetCreate(u *userdata.User, req *dto.CircleSetCreateRequ
 			ChatRoomID:       util.NewUUID(),
 			Rank:             int(enums.GuildRankE),
 		}
-		err := s.users.CreateCircle(c, u.ID, systemChat(c, enums.ChatTypeCircleCreate, u.ID, ""))
+		err := s.users.CreateCircle(c, u.ID, noticeChat(c, enums.ChatTypeCircleCreate, u))
 		if errors.Is(err, userdata.ErrConflict) {
 			if m, _, uerr := s.userCircle(u); uerr != nil {
 				return dto.CircleSetCreateResponse{}, uerr
@@ -495,7 +520,7 @@ func (s *CircleService) SetSetting(u *userdata.User, req *dto.CircleSetSettingRe
 	}
 	c.Name, c.Comment, c.IconParts = g.GuildName, g.GuildComment, g.GuildIconPartsInfo
 	c.PolicyAction, c.PolicyRecruiting = g.GuildPolicyAction, g.GuildPolicyRecruiting
-	err = s.users.UpdateCircle(c, systemChat(c, enums.ChatTypeCircleSetSetting, u.ID, ""))
+	err = s.users.UpdateCircle(c, noticeChat(c, enums.ChatTypeCircleSetSetting, u))
 	return circleResult(err == nil), err
 }
 
@@ -512,7 +537,7 @@ func (s *CircleService) SetDissolution(u *userdata.User) (dto.CircleResultRespon
 
 // join makes u a member of circle c; result false if it is full.
 func (s *CircleService) join(u *userdata.User, c *userdata.Circle) (dto.CircleResultResponse, error) {
-	err := s.users.JoinCircle(c.ID, u.ID, circleMaxMembers, systemChat(c, enums.ChatTypeCircleMemberJoin, u.ID, ""))
+	err := s.users.JoinCircle(c.ID, u.ID, circleMaxMembers, noticeChat(c, enums.ChatTypeCircleMemberJoin, u))
 	if errors.Is(err, userdata.ErrFull) {
 		return circleResult(false), nil
 	}
@@ -639,7 +664,7 @@ func (s *CircleService) SetApproveJoin(u *userdata.User, req *dto.CircleInvitati
 	if err != nil {
 		return circleResult(false), err
 	}
-	err = s.users.JoinCircle(c.ID, inv.User.ID, circleMaxMembers, systemChat(c, enums.ChatTypeCircleMemberJoin, inv.User.ID, ""))
+	err = s.users.JoinCircle(c.ID, inv.User.ID, circleMaxMembers, noticeChat(c, enums.ChatTypeCircleMemberJoin, &inv.User))
 	if errors.Is(err, userdata.ErrFull) || errors.Is(err, userdata.ErrConflict) {
 		return circleResult(false), nil
 	}
@@ -731,7 +756,7 @@ func (s *CircleService) SetOut(u *userdata.User) (dto.CircleResultResponse, erro
 		err = s.users.DissolveCircle(c.ID, u.ID)
 		return circleResult(err == nil), err
 	}
-	err = s.users.LeaveCircle(u.ID, systemChat(c, enums.ChatTypeCircleMemberOut, u.ID, ""), true)
+	err = s.users.LeaveCircle(u.ID, noticeChat(c, enums.ChatTypeCircleMemberOut, u), true)
 	return circleResult(err == nil), err
 }
 
@@ -750,7 +775,7 @@ func (s *CircleService) SetExpulsion(u *userdata.User, req *dto.CirclePlayerRequ
 		(me.Position == int(enums.PositionTypeSubLeader) && target.Position != int(enums.PositionTypeMember)) {
 		return circleResult(false), fmt.Errorf("circle/set_expulsion: player %s cannot put out player %s: %w", u.PlayerID, req.PlayerID, ErrBadRequest)
 	}
-	err = s.users.LeaveCircle(target.User.ID, systemChat(c, enums.ChatTypeCircleMemberOut, target.User.ID, ""), false)
+	err = s.users.LeaveCircle(target.User.ID, noticeChat(c, enums.ChatTypeCircleMemberOut, &target.User), false)
 	return circleResult(err == nil), err
 }
 
@@ -775,7 +800,7 @@ func (s *CircleService) setPosition(c *userdata.Circle, target *userdata.CircleM
 		}
 	}
 	err := s.users.SetCirclePositions(map[int64]int{target.User.ID: int(p)},
-		systemChat(c, enums.ChatTypeCircleSetPosition, target.User.ID, strconv.Itoa(int(p))))
+		systemChat(c, enums.ChatTypeCircleSetPosition, target.User.ID, fmt.Sprintf(circlePositionTexts[p], target.User.Name)))
 	return circleResult(err == nil), err
 }
 
@@ -828,7 +853,7 @@ func (s *CircleService) SetTransferLeader(u *userdata.User, req *dto.CirclePlaye
 	err = s.users.SetCirclePositions(map[int64]int{
 		u.ID:           int(enums.PositionTypeMember),
 		target.User.ID: int(enums.PositionTypeLeader),
-	}, systemChat(c, enums.ChatTypeCircleTransferLeader, target.User.ID, ""))
+	}, noticeChat(c, enums.ChatTypeCircleTransferLeader, &target.User))
 	return circleResult(err == nil), err
 }
 
@@ -844,22 +869,9 @@ func (s *CircleService) chatRoom(api string, u *userdata.User, room string) (*us
 	return c, nil
 }
 
-// isEmoji tells whether a chat comment is an emoji: an emoji's id.
-func (s *CircleService) isEmoji(comment string) bool {
-	id, err := strconv.Atoi(comment)
-	if err != nil {
-		return false
-	}
-	for _, e := range s.store.Emojis {
-		if e.ID == id {
-			return true
-		}
-	}
-	return false
-}
-
 // SetChatMessage is circle/set_chat_message: u says something in their
-// circle's chat; a comment that is an emoji id posts that emoji.
+// circle's chat. Emojis are text too (":name:") and post a plain message,
+// as officially.
 func (s *CircleService) SetChatMessage(u *userdata.User, req *dto.CircleSetChatMessageRequest) (dto.CircleSetChatMessageResponse, error) {
 	var msg dto.CircleChatMessage
 	if err := json.Unmarshal([]byte(req.GuildChatInfo), &msg); err != nil {
@@ -872,13 +884,10 @@ func (s *CircleService) SetChatMessage(u *userdata.User, req *dto.CircleSetChatM
 	if util.IsBlank(msg.ChatComment) {
 		return dto.CircleSetChatMessageResponse{}, fmt.Errorf("circle/set_chat_message: empty comment: %w", ErrBadRequest)
 	}
-	t := enums.ChatTypeMessage
-	if s.isEmoji(msg.ChatComment) {
-		t = enums.ChatTypeEmoji
-	} else if err := checkNGWords(s.store, "circle/set_chat_message", msg.ChatComment); err != nil {
+	if err := checkNGWords(s.store, "circle/set_chat_message", msg.ChatComment); err != nil {
 		return dto.CircleSetChatMessageResponse{}, err
 	}
-	err = s.users.AddCircleChat(systemChat(c, t, u.ID, msg.ChatComment))
+	err = s.users.AddCircleChat(systemChat(c, enums.ChatTypeMessage, u.ID, msg.ChatComment))
 	return dto.CircleSetChatMessageResponse{ChatComment: msg.ChatComment}, err
 }
 
@@ -1001,6 +1010,14 @@ func (s *CircleService) GetChatLogList(u *userdata.User, q CircleChatLogQuery) (
 		chat := &chats[i]
 		if chat.Type == int(enums.ChatTypeItemRequest) {
 			chat.Comment = itemRequestComment(chat)
+		}
+		if isCircleNotice(chat.Type) {
+			out.CircleChatLogList = append(out.CircleChatLogList, dto.CircleChatLogList{
+				ChatType: enums.ChatType(chat.Type),
+				Comment:  chat.Comment,
+				OrderID:  chat.OrderID,
+			})
+			continue
 		}
 		at := chat.At
 		out.CircleChatLogList = append(out.CircleChatLogList, dto.CircleChatLogList{
