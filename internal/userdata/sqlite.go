@@ -452,6 +452,27 @@ var migrations = []string{
 	// 31: The birthday the user gave the SIsCa shop (Unix ms of its UTC
 	// date; NULL until set).
 	`ALTER TABLE users ADD COLUMN birthday INTEGER;`,
+	// 32: Login bonuses (days received and the game day of the last one)
+	// and home settings (saved wallpapers, the current one, the clock).
+	`CREATE TABLE user_login_bonuses (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		login_bonus_id INTEGER NOT NULL,
+		days INTEGER NOT NULL,
+		last_day TEXT NOT NULL,
+		PRIMARY KEY (user_id, login_bonus_id)
+	);
+	CREATE TABLE user_wallpapers (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		id TEXT NOT NULL,
+		info TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, id)
+	);
+	CREATE TABLE user_home_settings (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id),
+		current_wallpaper_id TEXT NOT NULL DEFAULT '',
+		clock TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1830,7 +1851,7 @@ func (s *SQLiteStore) Present(userID int64, id string) (*Present, error) {
 	return &p, nil
 }
 
-func (s *SQLiteStore) ReceivePresent(userID int64, id string, at time.Time, items []Item, jewelFree int64) error {
+func (s *SQLiteStore) ReceivePresent(userID int64, id string, at time.Time, g *Grant) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1844,15 +1865,8 @@ func (s *SQLiteStore) ReceivePresent(userID int64, id string, at time.Time, item
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	for i := range items {
-		if err := addItem(tx, userID, &items[i]); err != nil {
-			return err
-		}
-	}
-	if jewelFree != 0 {
-		if _, err := tx.Exec(`UPDATE users SET jewel_free = jewel_free + ? WHERE id = ?`, jewelFree, userID); err != nil {
-			return err
-		}
+	if err := grant(tx, userID, g); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -2999,5 +3013,93 @@ func (s *SQLiteStore) Birthday(userID int64) (*time.Time, error) {
 
 func (s *SQLiteStore) SetBirthday(userID int64, birthday time.Time) error {
 	_, err := s.db.Exec(`UPDATE users SET birthday = ? WHERE id = ?`, ms(birthday), userID)
+	return err
+}
+
+func (s *SQLiteStore) LoginBonuses(userID int64) (map[int]LoginBonus, error) {
+	rows, err := s.db.Query(`SELECT login_bonus_id, days, last_day FROM user_login_bonuses WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]LoginBonus{}
+	for rows.Next() {
+		var id int
+		var b LoginBonus
+		if err := rows.Scan(&id, &b.Days, &b.LastDay); err != nil {
+			return nil, err
+		}
+		out[id] = b
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ReceiveLoginBonuses(userID int64, day string, ids []int, presents []Present) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, id := range ids {
+		res, err := tx.Exec(`INSERT INTO user_login_bonuses (user_id, login_bonus_id, days, last_day) VALUES (?, ?, 1, ?)
+			ON CONFLICT (user_id, login_bonus_id) DO UPDATE SET days = days + 1, last_day = excluded.last_day
+			WHERE last_day != excluded.last_day`, userID, id, day)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("login bonus %d: received on %s already: %w", id, day, ErrNotEnough)
+		}
+	}
+	now := time.Now()
+	for i := range presents {
+		p := &presents[i]
+		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
+			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) HomeSettings(userID int64) (*HomeSettings, error) {
+	h := &HomeSettings{}
+	err := s.db.QueryRow(`SELECT current_wallpaper_id, clock FROM user_home_settings WHERE user_id = ?`, userID).
+		Scan(&h.CurrentWallpaperID, &h.Clock)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	rows, err := s.db.Query(`SELECT id, info FROM user_wallpapers WHERE user_id = ? ORDER BY created_at, id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var w Wallpaper
+		if err := rows.Scan(&w.ID, &w.Info); err != nil {
+			return nil, err
+		}
+		h.Wallpapers = append(h.Wallpapers, w)
+	}
+	return h, rows.Err()
+}
+
+func (s *SQLiteStore) SaveWallpaper(userID int64, w Wallpaper) error {
+	_, err := s.db.Exec(`INSERT INTO user_wallpapers (user_id, id, info, created_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, id) DO UPDATE SET info = excluded.info`, userID, w.ID, w.Info, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) SetCurrentWallpaper(userID int64, id string) error {
+	_, err := s.db.Exec(`INSERT INTO user_home_settings (user_id, current_wallpaper_id) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET current_wallpaper_id = excluded.current_wallpaper_id`, userID, id)
+	return err
+}
+
+func (s *SQLiteStore) SetClock(userID int64, clock string) error {
+	_, err := s.db.Exec(`INSERT INTO user_home_settings (user_id, clock) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET clock = excluded.clock`, userID, clock)
 	return err
 }

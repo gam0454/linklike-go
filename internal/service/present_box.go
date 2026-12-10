@@ -109,8 +109,10 @@ const freeSiscaItemID = 1002001
 
 // SetItem receives one present. Items (item types 1 and 3) go to u's
 // items, lasting as the present's life time says; free SIsCa goes to u's
-// jewels. Other kinds (cards, songs, ...) cannot be received yet: the
-// present stays in the box and comes back as receipt_failed_item.
+// jewels; stickers are added; a card u does not have is added, one u has
+// gives its limit break material. Other kinds (songs, ...) cannot be
+// received yet: the present stays in the box and comes back as
+// receipt_failed_item.
 func (s *PresentBoxService) SetItem(u *userdata.User, req *dto.PresentBoxSetItemRequest) (dto.PresentBoxSetItemResponse, error) {
 	p, err := s.users.Present(u.ID, req.DPresentBoxesID)
 	if errors.Is(err, userdata.ErrNotFound) {
@@ -173,11 +175,26 @@ func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetI
 // receive grants present p to u at now; false (and nothing changed) if it
 // is of a kind that cannot be received yet.
 func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now time.Time) (bool, error) {
-	var items []userdata.Item
-	var jewels int64
+	g := &userdata.Grant{}
 	switch t := enums.ItemType(p.ItemType); {
 	case p.ItemID == freeSiscaItemID:
-		jewels = int64(p.Num)
+		g.JewelFree = int64(p.Num)
+	case t == enums.ItemTypeSticker:
+		if _, ok := s.store.Stickers.Get(p.ItemID); !ok {
+			log.Printf("present %s: sticker %d is not in stickers.tsv", p.ID, p.ItemID)
+			return false, nil
+		}
+		g.Stickers = []int{p.ItemID}
+	case t == enums.ItemTypeCard:
+		cg, _, err := NewGachaService(s.store, s.users).exchangeGrant(u, p.ItemType, p.ItemID, p.Num)
+		if errors.Is(err, ErrBadRequest) {
+			log.Printf("present %s: %v", p.ID, err)
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		g = cg
 	case t == enums.ItemTypeItem || t == enums.ItemTypeAppResource:
 		if _, ok := s.store.Items.Get(p.ItemID); !ok {
 			log.Printf("present %s: item %d is not in items.tsv", p.ID, p.ItemID)
@@ -193,12 +210,12 @@ func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now t
 		case enums.LifeTimeTypeSpecifyDateTime:
 			it.LimitDateTime = p.LifeTimeDate
 		}
-		items = append(items, it)
+		g.Items = append(g.Items, it)
 	default:
 		log.Printf("present %s: item type %d cannot be received yet", p.ID, p.ItemType)
 		return false, nil
 	}
-	err := s.users.ReceivePresent(u.ID, p.ID, now, items, jewels)
+	err := s.users.ReceivePresent(u.ID, p.ID, now, g)
 	if errors.Is(err, userdata.ErrNotFound) {
 		return false, fmt.Errorf("present %q is no longer in the box: %w", p.ID, ErrBadRequest)
 	}

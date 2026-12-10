@@ -8,12 +8,18 @@ import (
 	"link-like-lovelive/internal/userdata"
 )
 
-type HomeService struct{ profiles *ProfileService }
+type HomeService struct {
+	profiles   *ProfileService
+	loginBonus *LoginBonusService
+}
 
-func NewHomeService(profiles *ProfileService) *HomeService { return &HomeService{profiles: profiles} }
+func NewHomeService(profiles *ProfileService, loginBonus *LoginBonusService) *HomeService {
+	return &HomeService{profiles: profiles, loginBonus: loginBonus}
+}
 
 // GetHome returns the home screen body: homeTemplate with profile_info
-// replaced by the player's profile (the same one profile/get_info returns).
+// replaced by the player's profile (the same one profile/get_info returns)
+// and is_login_bonus telling whether a login bonus is waiting today.
 // (Keys come out in alphabetical order, which JSON does not care about.)
 func (s *HomeService) GetHome(u *userdata.User) (string, error) {
 	var home map[string]any
@@ -27,6 +33,9 @@ func (s *HomeService) GetHome(u *userdata.User) (string, error) {
 		return "", err
 	}
 	home["profile_info"] = info
+	if home["is_login_bonus"], err = s.loginBonus.HasLoginBonus(u); err != nil {
+		return "", err
+	}
 
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)

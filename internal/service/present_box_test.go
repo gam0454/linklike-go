@@ -83,12 +83,17 @@ func TestPresentBoxSetItem(t *testing.T) {
 	store.Items.Put(3004000, &gamedata.ItemsRecord{ID: 3004000})
 	store.Items.Put(3001002, &gamedata.ItemsRecord{ID: 3001002})
 	store.Items.Put(freeSiscaItemID, &gamedata.ItemsRecord{ID: freeSiscaItemID})
+	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
+	store.CardDatas.Put(10213010, &gamedata.CardDatasRecord{ID: 10213010, CardSeriesID: 1021301, CharactersID: 1021})
+	store.LimitBreakMaterials = map[int]gamedata.LimitBreakMaterialRateRecord{1021301: {CardSeriesID: 1021301, LimitBreakMaterialID: 501, LimitBreakMaterialQuantity: 1}}
 	days := 7
 	for _, p := range []userdata.Present{
 		{ID: "pt", ItemType: 3, ItemID: 3004000, Num: 500},
 		{ID: "ticket", ItemType: 3, ItemID: 3001002, Num: 2, LifeTimeType: 1, LifeTimeDays: &days},
 		{ID: "sisca", ItemType: 3, ItemID: freeSiscaItemID, Num: 300},
 		{ID: "card", ItemType: 2, ItemID: 10213010, Num: 1},
+		{ID: "card2", ItemType: 2, ItemID: 10213010, Num: 1},
+		{ID: "music", ItemType: 5, ItemID: 1001, Num: 1},
 	} {
 		if err := users.AddPresent(u.ID, &p); err != nil {
 			t.Fatal(err)
@@ -124,10 +129,23 @@ func TestPresentBoxSetItem(t *testing.T) {
 	if got, _ := users.UserByPlayerID("PLAYER_A"); got.JewelFree != 310 {
 		t.Fatalf("jewel free = %d", got.JewelFree)
 	}
-	// A card cannot be received yet: it stays in the box.
-	r, err = set("card")
-	if err != nil || r.Result != 0 || r.ReceiptFailedItem == nil || r.ReceiptSuccessItem != nil {
+	// A new card is added; one u has gives its limit break material.
+	if r, err := set("card"); err != nil || r.Result != 1 {
 		t.Fatalf("card = %+v, %v", r, err)
+	}
+	if r, err := set("card2"); err != nil || r.Result != 1 {
+		t.Fatalf("card again = %+v, %v", r, err)
+	}
+	if cards, _ := users.Cards(u.ID); len(cards) != 1 {
+		t.Fatalf("cards = %+v", cards)
+	}
+	if n, _ := itemCount(users, u, 501); n != 1 {
+		t.Fatalf("material = %d", n)
+	}
+	// A music cannot be received yet: it stays in the box.
+	r, err = set("music")
+	if err != nil || r.Result != 0 || r.ReceiptFailedItem == nil || r.ReceiptSuccessItem != nil {
+		t.Fatalf("music = %+v, %v", r, err)
 	}
 	if n, _ := users.PresentCount(u.ID); n != 1 {
 		t.Fatalf("presents left = %d", n)
@@ -151,7 +169,7 @@ func TestPresentBoxSetItemAll(t *testing.T) {
 	for _, p := range []userdata.Present{
 		{ID: "a", ItemType: 3, ItemID: 3004000, Num: 100},
 		{ID: "b", ItemType: 3, ItemID: 3004000, Num: 20, LifeTimeType: 1, LifeTimeDays: &days},
-		{ID: "card", ItemType: 2, ItemID: 10213010, Num: 1},
+		{ID: "music", ItemType: 5, ItemID: 1001, Num: 1},
 	} {
 		if err := users.AddPresent(u.ID, &p); err != nil {
 			t.Fatal(err)
@@ -171,9 +189,9 @@ func TestPresentBoxSetItemAll(t *testing.T) {
 	if n, _ := itemCount(users, u, 3004000); n != 120 {
 		t.Fatalf("style pt = %d", n)
 	}
-	// Only the card is left, and it cannot be received.
+	// Only the music is left, and it cannot be received.
 	if r, err := s.SetItemAll(u, &dto.PresentBoxSetItemAllRequest{Page: 1}); err != nil || r.Result != 0 || len(r.ReceiptFailedItems) != 1 {
-		t.Fatalf("card only = %+v, %v", r, err)
+		t.Fatalf("music only = %+v, %v", r, err)
 	}
 }
 

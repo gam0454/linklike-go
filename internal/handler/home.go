@@ -16,7 +16,14 @@ func registerHome(mux *http.ServeMux, store *gamedata.Store, users userdata.Stor
 	settings := service.NewHomeSettingService(store, users, profiles)
 	mux.HandleFunc("POST /v1/home/get_custom_setting", noBodyAs(userRequired, settings.GetCustomSetting))
 	mux.HandleFunc("POST /v1/home/notify_wallpaper_setting", postAs(userRequired, settings.NotifyWallpaperSetting))
-	s := service.NewHomeService(profiles)
+	loginBonus := service.NewLoginBonusService(store, users)
+	mux.HandleFunc("POST /v1/home/get_login_bonus", noBodyAs(userRequired, loginBonus.GetLoginBonus))
+	mux.HandleFunc("POST /v1/home/get_wallpaper_setting", noBodyAs(userRequired, settings.GetWallpaperSetting))
+	mux.HandleFunc("POST /v1/home/set_wallpaper_setting", postAs(userRequired, settings.SetWallpaperSetting))
+	mux.HandleFunc("POST /v1/home/set_current_wallpaper_setting", postAs(userRequired, settings.SetCurrentWallpaperSetting))
+	mux.HandleFunc("POST /v1/home/set_clock_setting", postAs(userRequired, settings.SetClockSetting))
+	mux.HandleFunc("POST /v1/home/set_show_retire", noBodyAs(userRequired, settings.SetShowRetire))
+	s := service.NewHomeService(profiles, loginBonus)
 	mux.HandleFunc("POST /v1/home/get_home", func(w http.ResponseWriter, r *http.Request) {
 		u := userFrom(r)
 		if u == nil {

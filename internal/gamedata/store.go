@@ -85,6 +85,11 @@ type Store struct {
 	Shops                      []ShopsRecord
 	SIsCaStore                 []SIsCaStoreDatasRecord
 
+	// Login bonuses.
+	LoginBonuses      []LoginBonusesRecord                  // by id
+	EventLoginBonuses []EventLoginBonusesRecord             // by id
+	LoginBonusRewards map[int][]LoginBonusRewardDatasRecord // by reward series, by day
+
 	// Gacha.
 	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
 	GachaPrices         map[int]*GachaPriceRecord            // by gacha series id
@@ -334,6 +339,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadShops(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadLoginBonuses(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadDecks(masterDir); err != nil {

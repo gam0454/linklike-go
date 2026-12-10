@@ -195,6 +195,26 @@ type Grant struct {
 	Stickers     []int // sticker ids; one owned already is skipped
 }
 
+// LoginBonus is how many days of a login bonus the user received and the
+// game day of the last one.
+type LoginBonus struct {
+	Days    int
+	LastDay string
+}
+
+// HomeSettings is the user's home screen settings kept on the server.
+type HomeSettings struct {
+	CurrentWallpaperID string
+	Clock              string // the clock setting as JSON ('' if never set)
+	Wallpapers         []Wallpaper
+}
+
+// Wallpaper is a saved wallpaper setting (the client's JSON).
+type Wallpaper struct {
+	ID   string
+	Info string
+}
+
 // ShopExchangeKey is an exchange of an exchange shop in a reset period
 // (” for all time).
 type ShopExchangeKey struct {
@@ -717,10 +737,10 @@ type Store interface {
 	// Present returns one present the user can still receive; ErrNotFound
 	// if it is not in their box (unknown, received or past its limit).
 	Present(userID int64, id string) (*Present, error)
-	// ReceivePresent marks present id received at `at` and grants items
-	// (as AddItem) and jewelFree free SIsCa, in one transaction.
+	// ReceivePresent marks present id received at `at` and grants g, in
+	// one transaction.
 	// ErrNotFound if the present can no longer be received.
-	ReceivePresent(userID int64, id string, at time.Time, items []Item, jewelFree int64) error
+	ReceivePresent(userID int64, id string, at time.Time, g *Grant) error
 
 	// ReceiveMissions marks the user's rewards of missionIDs as taken and
 	// grants g, in one transaction. ErrNotEnough (and nothing changed) if
@@ -904,6 +924,22 @@ type Store interface {
 	// ShopPurchase makes purchase p at once; ErrNotEnough (and nothing
 	// changed) if the user has too few items or it passes its limit.
 	ShopPurchase(userID int64, p *ShopPurchase) error
+	// LoginBonuses returns the user's login bonuses by login bonus id.
+	LoginBonuses(userID int64) (map[int]LoginBonus, error)
+	// ReceiveLoginBonuses counts game day day as received for login
+	// bonuses ids and puts presents in the user's present box, in one
+	// transaction; ErrNotEnough (and nothing changed) if one was received
+	// that day already.
+	ReceiveLoginBonuses(userID int64, day string, ids []int, presents []Present) error
+	// HomeSettings returns the user's saved wallpapers (in the order they
+	// were first saved), the current one and the clock.
+	HomeSettings(userID int64) (*HomeSettings, error)
+	// SaveWallpaper saves (adds or replaces) wallpaper w.
+	SaveWallpaper(userID int64, w Wallpaper) error
+	// SetCurrentWallpaper makes wallpaper id the current one.
+	SetCurrentWallpaper(userID int64, id string) error
+	// SetClock saves the clock setting (JSON).
+	SetClock(userID int64, clock string) error
 	// Birthday returns the birthday the user set (nil if none).
 	Birthday(userID int64) (*time.Time, error)
 	// SetBirthday saves the user's birthday.
