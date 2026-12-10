@@ -45,22 +45,27 @@ func (s *ProfileService) GetInfo(u *userdata.User, req *dto.ProfileGetInfoReques
 	if err != nil {
 		return dto.ProfileGetInfoResponse{}, err
 	}
-	var muted, reported bool
-	if u != nil && u.ID != target.ID {
-		if muted, reported, err = s.users.MuteAndReport(u.ID, target.ID); err != nil {
-			return dto.ProfileGetInfoResponse{}, err
-		}
-	}
-	// No friends/circles/follows yet: those are in their initial state.
-	return dto.ProfileGetInfoResponse{
+	out := dto.ProfileGetInfoResponse{
 		ProfileInfo:         info,
 		IsOwn:               u != nil && u.ID == target.ID,
-		IsMute:              muted,
-		IsReport:            reported,
 		FriendRequestStatus: enums.FriendRequestStatusNotRequested,
-		CircleInviteStatus:  enums.CircleInviteStatusNotInvited,
+		CircleInviteStatus:  enums.CircleInviteStatusNotInvited, // no circles yet
 		FollowStatus:        enums.FollowStatusNotFollowing,
-	}, nil
+	}
+	if u == nil || out.IsOwn {
+		return out, nil
+	}
+	if out.IsMute, out.IsReport, err = s.users.MuteAndReport(u.ID, target.ID); err != nil {
+		return dto.ProfileGetInfoResponse{}, err
+	}
+	if out.FriendRequestStatus, err = friendRequestStatus(s.users, u, target); err != nil {
+		return dto.ProfileGetInfoResponse{}, err
+	}
+	following, _, err := s.users.FollowState(u.ID, target.ID)
+	if following {
+		out.FollowStatus = enums.FollowStatusFollowing
+	}
+	return out, err
 }
 
 // userByPlayerID finds the player a profile request is about.
@@ -198,6 +203,38 @@ func (s *ProfileService) defaultFriendCard(u *userdata.User, owned map[int]userd
 		}
 	}
 	return best, nil
+}
+
+// playerSummary is what lists of other players show of one.
+type playerSummary struct {
+	FanLevel    int64
+	IconParts   string
+	FriendCards []dto.ProfileInfoFriendCardInfoInner // only when asked for
+}
+
+// summary sums up u for a player list, with u's friend cards if withCards.
+func (s *ProfileService) summary(u *userdata.User, withCards bool) (playerSummary, error) {
+	fans, _, err := s.fan.Levels(u)
+	if err != nil {
+		return playerSummary{}, err
+	}
+	var out playerSummary
+	for _, id := range s.fan.Characters() {
+		out.FanLevel += int64(fans[id].MemberLevel)
+	}
+	if out.IconParts, err = s.chosenParts(u, enums.DesignTypeIcon); err != nil {
+		return playerSummary{}, err
+	}
+	if withCards {
+		cards, err := memberCards(s.store, s.users, u)
+		if err != nil {
+			return playerSummary{}, err
+		}
+		if out.FriendCards, err = s.friendCardInfo(u, cards, fans); err != nil {
+			return playerSummary{}, err
+		}
+	}
+	return out, nil
 }
 
 // GetFanLevelInfo is profile/get_fan_level_info for req.PlayerID: per

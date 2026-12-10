@@ -963,6 +963,48 @@ type Store interface {
 	Report(userID, targetID int64, reportType int) error
 	// MuteAndReport tells whether the user muted and reported targetID.
 	MuteAndReport(userID, targetID int64) (muted, reported bool, err error)
+	// Follows returns the players the user follows (At: since when), oldest
+	// first.
+	Follows(userID int64) ([]Link, error)
+	// Followers returns the players following the user, oldest first.
+	Followers(userID int64) ([]Link, error)
+	// FollowCounts counts the players the user follows and those following
+	// them.
+	FollowCounts(userID int64) (follows, followers int, err error)
+	// FollowState tells whether the user follows targetID and whether
+	// targetID follows the user.
+	FollowState(userID, targetID int64) (following, follower bool, err error)
+	// SetFollow makes the user follow (or stop following) targetID.
+	SetFollow(userID, targetID int64, follow bool) error
+	// RecentUsers returns up to limit players other than excludeID, the
+	// latest login first.
+	RecentUsers(excludeID int64, limit int) ([]User, error)
+	// UsersByName returns up to limit players other than excludeID whose
+	// name contains name, the latest login first.
+	UsersByName(name string, excludeID int64, limit int) ([]User, error)
+	// Friends returns the user's friends (ID: the friendship, At: since
+	// when), oldest first.
+	Friends(userID int64) ([]Link, error)
+	// FriendCount counts the user's friends.
+	FriendCount(userID int64) (int, error)
+	// FriendRequests returns the friend requests to the user (waiting) and
+	// from the user (requesting), oldest first; ID is the request's.
+	FriendRequests(userID int64) (waiting, requesting []Link, err error)
+	// FriendState is how the user stands with targetID.
+	FriendState(userID, targetID int64) (FriendState, error)
+	// AddFriendRequest records friend request id from fromID to toID.
+	AddFriendRequest(id string, fromID, toID int64) error
+	// FriendRequest returns who sent friend request id to whom
+	// (ErrNotFound if there is none).
+	FriendRequest(id string) (fromID, toID int64, err error)
+	// ApproveFriendRequest makes the two players of request id friends
+	// (friendship friendID) and drops their requests to each other.
+	ApproveFriendRequest(id, friendID string) error
+	// DeleteFriendRequest drops friend request id.
+	DeleteFriendRequest(id string) error
+	// BreakOffFriend ends the user's friendship with friendID (ErrNotFound
+	// if they are not friends).
+	BreakOffFriend(userID, friendID int64) error
 	// Birthday returns the birthday the user set (nil if none).
 	Birthday(userID int64) (*time.Time, error)
 	// SetBirthday saves the user's birthday.
@@ -981,3 +1023,21 @@ type Store interface {
 
 	Close() error
 }
+
+// Link is another player tied to the user (a follow, friend or friend
+// request): ID names the tie where it has one, At is when it was made.
+type Link struct {
+	ID   string
+	User User
+	At   time.Time
+}
+
+// FriendState is how one player stands with another.
+type FriendState int
+
+const (
+	FriendStateNone      FriendState = iota
+	FriendStateRequested             // the user sent a request
+	FriendStateWaiting               // the other player sent a request
+	FriendStateFriend
+)

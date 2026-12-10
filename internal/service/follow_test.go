@@ -27,7 +27,7 @@ func TestSetFriendCard(t *testing.T) {
 	for _, id := range []int{100, 200, 300} {
 		store.CardDatas.Put(id, &gamedata.CardDatasRecord{ID: id})
 	}
-	s := NewFollowService(store, users)
+	s := NewFollowService(store, users, nil)
 
 	if _, err := s.SetFriendCard(u, &dto.FollowSetFriendCardRequest{SchoolIdolStageCardID: "300"}); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("unowned card: %v", err)

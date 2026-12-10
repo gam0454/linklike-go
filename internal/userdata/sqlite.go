@@ -493,6 +493,30 @@ var migrations = []string{
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, target_id)
 	);`,
+	// 34: Follows, friend requests and friends (one row per side, both
+	// with the friendship's id).
+	`CREATE TABLE user_follows (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		target_id INTEGER NOT NULL REFERENCES users(id),
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, target_id)
+	);
+	CREATE INDEX user_follows_target ON user_follows (target_id);
+	CREATE TABLE user_friend_requests (
+		id TEXT PRIMARY KEY,
+		from_id INTEGER NOT NULL REFERENCES users(id),
+		to_id INTEGER NOT NULL REFERENCES users(id),
+		created_at INTEGER NOT NULL,
+		UNIQUE (from_id, to_id)
+	);
+	CREATE INDEX user_friend_requests_to ON user_friend_requests (to_id);
+	CREATE TABLE user_friends (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		friend_id INTEGER NOT NULL REFERENCES users(id),
+		id TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, friend_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -3244,4 +3268,190 @@ func (s *SQLiteStore) MuteAndReport(userID, targetID int64) (muted, reported boo
 		EXISTS (SELECT 1 FROM user_reports WHERE user_id = ? AND target_id = ?)`,
 		userID, targetID, userID, targetID).Scan(&muted, &reported)
 	return muted, reported, err
+}
+
+// linkedUsers runs query, which selects userColumnsQualified then an id
+// (TEXT) and a created_at, into Links.
+func (s *SQLiteStore) linkedUsers(query string, args ...any) ([]Link, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Link{}
+	for rows.Next() {
+		var l Link
+		var terms int
+		var created, lastLogin, at int64
+		if err := rows.Scan(&l.User.ID, &l.User.PlayerID, &l.User.DeviceSpecificID, &l.User.Name, &l.User.Comment, &l.User.FanLevel,
+			&l.User.JewelFree, &l.User.JewelPaidApple, &l.User.JewelPaidGoogle, &terms, &created, &lastLogin, &l.ID, &at); err != nil {
+			return nil, err
+		}
+		l.User.TermsApproved = terms != 0
+		l.User.CreatedAt, l.User.LastLoginAt = fromMS(created), fromMS(lastLogin)
+		l.At = fromMS(at)
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Follows(userID int64) ([]Link, error) {
+	return s.linkedUsers(`SELECT `+userColumnsQualified+`, '', f.created_at FROM user_follows f JOIN users u ON u.id = f.target_id
+		WHERE f.user_id = ? ORDER BY f.created_at, u.id`, userID)
+}
+
+func (s *SQLiteStore) Followers(userID int64) ([]Link, error) {
+	return s.linkedUsers(`SELECT `+userColumnsQualified+`, '', f.created_at FROM user_follows f JOIN users u ON u.id = f.user_id
+		WHERE f.target_id = ? ORDER BY f.created_at, u.id`, userID)
+}
+
+func (s *SQLiteStore) FollowCounts(userID int64) (follows, followers int, err error) {
+	err = s.db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM user_follows WHERE user_id = ?),
+		(SELECT COUNT(*) FROM user_follows WHERE target_id = ?)`, userID, userID).Scan(&follows, &followers)
+	return follows, followers, err
+}
+
+func (s *SQLiteStore) FollowState(userID, targetID int64) (following, follower bool, err error) {
+	err = s.db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM user_follows WHERE user_id = ? AND target_id = ?),
+		EXISTS (SELECT 1 FROM user_follows WHERE user_id = ? AND target_id = ?)`,
+		userID, targetID, targetID, userID).Scan(&following, &follower)
+	return following, follower, err
+}
+
+func (s *SQLiteStore) SetFollow(userID, targetID int64, follow bool) error {
+	if !follow {
+		_, err := s.db.Exec(`DELETE FROM user_follows WHERE user_id = ? AND target_id = ?`, userID, targetID)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO user_follows (user_id, target_id, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (user_id, target_id) DO NOTHING`, userID, targetID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) RecentUsers(excludeID int64, limit int) ([]User, error) {
+	return s.users(`SELECT `+userColumns+` FROM users WHERE id != ? ORDER BY last_login_at DESC, id LIMIT ?`, excludeID, limit)
+}
+
+func (s *SQLiteStore) UsersByName(name string, excludeID int64, limit int) ([]User, error) {
+	esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(name)
+	return s.users(`SELECT `+userColumns+` FROM users WHERE id != ? AND name LIKE ? ESCAPE '\'
+		ORDER BY last_login_at DESC, id LIMIT ?`, excludeID, "%"+esc+"%", limit)
+}
+
+// users runs query, which selects userColumns.
+func (s *SQLiteStore) users(query string, args ...any) ([]User, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) Friends(userID int64) ([]Link, error) {
+	return s.linkedUsers(`SELECT `+userColumnsQualified+`, f.id, f.created_at FROM user_friends f JOIN users u ON u.id = f.friend_id
+		WHERE f.user_id = ? ORDER BY f.created_at, u.id`, userID)
+}
+
+func (s *SQLiteStore) FriendCount(userID int64) (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM user_friends WHERE user_id = ?`, userID).Scan(&n)
+	return n, err
+}
+
+func (s *SQLiteStore) FriendRequests(userID int64) (waiting, requesting []Link, err error) {
+	if waiting, err = s.linkedUsers(`SELECT `+userColumnsQualified+`, r.id, r.created_at FROM user_friend_requests r
+		JOIN users u ON u.id = r.from_id WHERE r.to_id = ? ORDER BY r.created_at, r.id`, userID); err != nil {
+		return nil, nil, err
+	}
+	requesting, err = s.linkedUsers(`SELECT `+userColumnsQualified+`, r.id, r.created_at FROM user_friend_requests r
+		JOIN users u ON u.id = r.to_id WHERE r.from_id = ? ORDER BY r.created_at, r.id`, userID)
+	return waiting, requesting, err
+}
+
+func (s *SQLiteStore) FriendState(userID, targetID int64) (FriendState, error) {
+	var friend, requested, waiting bool
+	err := s.db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM user_friends WHERE user_id = ? AND friend_id = ?),
+		EXISTS (SELECT 1 FROM user_friend_requests WHERE from_id = ? AND to_id = ?),
+		EXISTS (SELECT 1 FROM user_friend_requests WHERE from_id = ? AND to_id = ?)`,
+		userID, targetID, userID, targetID, targetID, userID).Scan(&friend, &requested, &waiting)
+	switch {
+	case friend:
+		return FriendStateFriend, err
+	case requested:
+		return FriendStateRequested, err
+	case waiting:
+		return FriendStateWaiting, err
+	}
+	return FriendStateNone, err
+}
+
+func (s *SQLiteStore) AddFriendRequest(id string, fromID, toID int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_friend_requests (id, from_id, to_id, created_at) VALUES (?, ?, ?, ?)`,
+		id, fromID, toID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) FriendRequest(id string) (fromID, toID int64, err error) {
+	err = s.db.QueryRow(`SELECT from_id, to_id FROM user_friend_requests WHERE id = ?`, id).Scan(&fromID, &toID)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrNotFound
+	}
+	return fromID, toID, err
+}
+
+func (s *SQLiteStore) ApproveFriendRequest(id, friendID string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var from, to int64
+	if err := tx.QueryRow(`SELECT from_id, to_id FROM user_friend_requests WHERE id = ?`, id).Scan(&from, &to); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		return err
+	}
+	// Any request the other way is settled too.
+	if _, err := tx.Exec(`DELETE FROM user_friend_requests WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)`,
+		from, to, to, from); err != nil {
+		return err
+	}
+	now := ms(time.Now())
+	for _, p := range [][2]int64{{from, to}, {to, from}} {
+		if _, err := tx.Exec(`INSERT INTO user_friends (user_id, friend_id, id, created_at) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, friend_id) DO NOTHING`, p[0], p[1], friendID, now); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) DeleteFriendRequest(id string) error {
+	_, err := s.db.Exec(`DELETE FROM user_friend_requests WHERE id = ?`, id)
+	return err
+}
+
+func (s *SQLiteStore) BreakOffFriend(userID, friendID int64) error {
+	res, err := s.db.Exec(`DELETE FROM user_friends WHERE (user_id = ? AND friend_id = ?) OR (user_id = ? AND friend_id = ?)`,
+		userID, friendID, friendID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
