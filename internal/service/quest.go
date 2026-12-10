@@ -203,13 +203,15 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 		GradeDetail:           grade,
 		OpenCampaignIDList:    []int{},
 	}
+	out.RaidEventStatus, out.RaidEventID, out.RaidEventStartDatetime, out.RaidEventEndDatetime = s.raidQuestTop(now)
 	return out, s.gpQuestTop(u, &out, now)
 }
 
 // GetQuestList is which kinds of stage are open.
 func (s *QuestService) GetQuestList(u *userdata.User) (dto.GetQuestListResponse, error) {
-	st, err := s.stamina(u, time.Now())
-	return dto.GetQuestListResponse{
+	now := time.Now()
+	st, err := s.stamina(u, now)
+	out := dto.GetQuestListResponse{
 		StandardLiveStatus: liveStatusAvailable,
 		DailyLiveStatus:    liveStatusAvailable,
 		MusicLiveStatus:    liveStatusAvailable,
@@ -217,7 +219,9 @@ func (s *QuestService) GetQuestList(u *userdata.User) (dto.GetQuestListResponse,
 		DreamLiveStatus:    liveStatusAvailable,
 		UserStamina:        st,
 		OpenCampaignIDList: []int{},
-	}, err
+	}
+	out.RaidEventStatus, out.RaidEventID, out.RaidEventStartDatetime, out.RaidEventEndDatetime = s.raidQuestTop(now)
+	return out, err
 }
 
 // GetAreaSelect lists the standard areas, locked until their condition
@@ -380,6 +384,11 @@ func (s *QuestService) SetLiveSetting(u *userdata.User, req *dto.SetLiveSettingR
 	rehearsal := st.Type == questTypeGrandPrix && req.IsRehearsal
 	if st.Type == questTypeGrandPrix {
 		if err := s.gpCheckPlayable(u, st, rehearsal, now); err != nil {
+			return dto.GetLiveInfoResponse{}, err
+		}
+	}
+	if st.Type == questTypeRaid {
+		if _, err := s.raidCheckPlayable(u, st, 1, now); err != nil {
 			return dto.GetLiveInfoResponse{}, err
 		}
 	}
@@ -601,6 +610,9 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	if live.QuestType == questTypeGrandPrix {
 		return s.gpFinish(u, live, love, req.PlayReport)
 	}
+	if live.QuestType == questTypeRaid {
+		return s.raidFinish(u, live, love, req.PlayReport)
+	}
 	st, err := s.questStage(live.QuestType, live.StageID)
 	if err != nil {
 		return dto.SetFinishResponse{}, err
@@ -762,6 +774,20 @@ func (s *QuestService) GetResult(u *userdata.User, req *dto.QuestLiveIDRequest) 
 			MastaryLevelTotalExperienceBefore: d.MastaryLevelTotalExperienceBefore,
 			FirstClearFlag:                    d.FirstClearFlag, FirstCompleteClearFlag: d.FirstCompleteClearFlag,
 		}, nil
+	case questTypeRaid:
+		var d dto.RaidEventGetResultResponse
+		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+			return dto.QuestGetResultResponse{}, err
+		}
+		return dto.QuestGetResultResponse{
+			QuestLiveType: d.QuestLiveType, StageID: d.QuestStageID, QuestResult: d.QuestResult, ResultLove: d.ResultLove,
+			BestLove: d.BestLove, BeforeBestLove: d.BeforeBestLove, AddStylePoint: d.AddStylePoint,
+			MusicID: d.MusicID, RewardList: d.RewardList, PlayReport: d.PlayReport,
+			MastaryLevelBefore: d.MastaryLevelBefore, MastaryLevelAfter: d.MastaryLevelAfter,
+			MastaryLevelExperience:            d.MastaryLevelExperience,
+			MastaryLevelTotalExperienceBefore: d.MastaryLevelTotalExperienceBefore,
+			FirstClearFlag:                    d.FirstClearFlag, FirstCompleteClearFlag: d.FirstCompleteClearFlag,
+		}, nil
 	case questTypeLearning:
 		var d dto.MusicLearningGetResultResponse
 		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
@@ -834,6 +860,9 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 	st, stages, err := s.openStage(u, req.QuestLiveType, req.StageID, now)
 	if err != nil {
 		return dto.SkipQuestResponse{}, err
+	}
+	if st.Type == questTypeRaid {
+		return s.raidSkip(u, st, req, now)
 	}
 	if st.Type == questTypeDream || st.Type == questTypeGrade || st.Type == questTypeGrandPrix || (st.learning != nil && st.learning.SkipRestrictedType != learningSkipAllowed) {
 		return dto.SkipQuestResponse{}, fmt.Errorf("stage %d of quest type %d cannot be skipped: %w", st.ID, st.Type, ErrBadRequest)

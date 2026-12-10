@@ -40,6 +40,7 @@ func main() {
 	userPath := flag.String("userdata", envOr("USERDATA", "userdata.db"), "SQLite file with the players' saved data (created if missing)")
 	dump := flag.Bool("dump", envOr("DUMP_RESPONSE", "1") != "0", "write each response to ./request.txt (debug)")
 	grandPrix := flag.Int("grand-prix", envInt("GRAND_PRIX", 0), "id of a past Live Grand Prix (grandprix.tsv) to hold again, starting today (0 = none)")
+	raidEvent := flag.Int("raid-event", envInt("RAID_EVENT", 0), "id of a past raid event (raidevents.tsv) to hold again, starting today (0 = none)")
 	flag.Parse()
 
 	store, err := gamedata.Load(*masterDir, *dbPath)
@@ -52,6 +53,13 @@ func main() {
 		}
 		gp, _ := store.GrandPrix.Get(*grandPrix)
 		log.Printf("holding grand prix %d (%s) again: %s - %s", gp.ID, gp.Name, gp.StartTime.Format(time.DateTime), gp.EndTime.Format(time.DateTime))
+	}
+	if *raidEvent != 0 {
+		if err := store.ReplayRaidEvent(*raidEvent, time.Now()); err != nil {
+			log.Fatalf("-raid-event: %v", err)
+		}
+		ev, _ := store.RaidEvents.Get(*raidEvent)
+		log.Printf("holding raid event %d (%s) again: %s - %s", ev.ID, ev.Name, ev.StartTime.Format(time.DateTime), ev.EndTime.Format(time.DateTime))
 	}
 
 	users, err := userdata.OpenSQLite(*userPath)

@@ -316,6 +316,45 @@ type GrandPrixQuestPlay struct {
 	At         time.Time
 }
 
+// RaidEventUser is a player's own state in a raid event: the plays used,
+// those bought with SIsCa (in all, and on game day RecoveryDay) and the
+// join message.
+type RaidEventUser struct {
+	Used          int
+	Recovered     int
+	RecoveryDay   string
+	RecoveryCount int
+	Joined        bool
+	JoinMessage   string
+}
+
+// RaidPoint is the points a player gave raid series SeriesID.
+type RaidPoint struct {
+	UserID   int64
+	SeriesID int
+	Point    int64
+}
+
+// RaidPlay is what a cleared raid live (or skip) adds: Point to series
+// SeriesID of event EventID, Used plays and the personal rewards Rewards
+// reached.
+type RaidPlay struct {
+	EventID  int
+	SeriesID int
+	Point    int64
+	Used     int
+	Rewards  []int
+}
+
+// RaidDream is a player's dream message in a raid event.
+type RaidDream struct {
+	UserID     int64
+	PlayerID   string
+	PlayerName string
+	Message    string
+	At         time.Time
+}
+
 // StageDeck is a school idol stage deck of generation GenerationsID.
 // Cards are its slots (slot_no is the member position), by slot.
 type StageDeck struct {
@@ -810,6 +849,30 @@ type Store interface {
 	// and puts presents in the user's present box; ErrNotEnough (and
 	// nothing changed) if they were given already.
 	GrantGrandPrixRewards(userID int64, gpID int, presents []Present) error
+	// RaidEventUser returns the user's state in raid event eventID (zero if
+	// they have none).
+	RaidEventUser(userID int64, eventID int) (RaidEventUser, error)
+	// RaidPoints returns every player's points in raid event eventID.
+	RaidPoints(eventID int) ([]RaidPoint, error)
+	// RaidRewardsReceived returns the raid rewards the user got.
+	RaidRewardsReceived(userID int64) (map[int]bool, error)
+	// FinishRaidQuest ends the user's raid live (nil for a skip) as
+	// FinishQuest does, saves stage, adds play and grants g.
+	FinishRaidQuest(userID int64, live *QuestLive, stage QuestStage, play RaidPlay, g *Grant) error
+	// RecoverRaidStamina buys n plays of raid event eventID on game day day
+	// for jewel SIsCa; ErrNotEnough if the user has too little.
+	RecoverRaidStamina(userID int64, eventID int, day string, n int, jewel int64) error
+	// GrantRaidRewards marks raid rewards ids received and grants g;
+	// ErrNotEnough (and nothing changed) if one was received already.
+	GrantRaidRewards(userID int64, ids []int, g *Grant) error
+	// SetRaidJoinMessage marks the user joined raid event eventID with
+	// message.
+	SetRaidJoinMessage(userID int64, eventID int, message string) error
+	// SetRaidDream saves the user's dream message in raid event eventID.
+	SetRaidDream(userID int64, eventID int, name, message string) error
+	// RaidDreams returns every player's dream messages in raid event
+	// eventID, latest first.
+	RaidDreams(eventID int) ([]RaidDream, error)
 
 	Close() error
 }

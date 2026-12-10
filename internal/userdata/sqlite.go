@@ -401,6 +401,40 @@ var migrations = []string{
 		received_at   INTEGER NOT NULL,
 		PRIMARY KEY (user_id, grand_prix_id)
 	);`,
+	// 28: Raid events.
+	`CREATE TABLE user_raid_events (
+		user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		raid_event_id  INTEGER NOT NULL,
+		used           INTEGER NOT NULL DEFAULT 0,
+		recovered      INTEGER NOT NULL DEFAULT 0,
+		recovery_day   TEXT    NOT NULL DEFAULT '',
+		recovery_count INTEGER NOT NULL DEFAULT 0,
+		joined         INTEGER NOT NULL DEFAULT 0,
+		join_message   TEXT    NOT NULL DEFAULT '',
+		PRIMARY KEY (user_id, raid_event_id)
+	);
+	CREATE TABLE user_raid_points (
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		raid_event_id INTEGER NOT NULL,
+		series_id     INTEGER NOT NULL,
+		point         INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, series_id)
+	);
+	CREATE INDEX user_raid_points_event ON user_raid_points (raid_event_id);
+	CREATE TABLE user_raid_rewards (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		reward_id   INTEGER NOT NULL,
+		received_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, reward_id)
+	);
+	CREATE TABLE user_raid_dreams (
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		raid_event_id INTEGER NOT NULL,
+		player_name   TEXT    NOT NULL,
+		message       TEXT    NOT NULL,
+		created_at    INTEGER NOT NULL,
+		PRIMARY KEY (user_id, raid_event_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2635,4 +2669,182 @@ func (s *SQLiteStore) GrantGrandPrixRewards(userID int64, gpID int, presents []P
 		}
 	}
 	return tx.Commit()
+}
+
+func (s *SQLiteStore) RaidEventUser(userID int64, eventID int) (RaidEventUser, error) {
+	var r RaidEventUser
+	err := s.db.QueryRow(`SELECT used, recovered, recovery_day, recovery_count, joined, join_message
+		FROM user_raid_events WHERE user_id = ? AND raid_event_id = ?`, userID, eventID).
+		Scan(&r.Used, &r.Recovered, &r.RecoveryDay, &r.RecoveryCount, &r.Joined, &r.JoinMessage)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, nil
+	}
+	return r, err
+}
+
+func (s *SQLiteStore) RaidPoints(eventID int) ([]RaidPoint, error) {
+	rows, err := s.db.Query(`SELECT user_id, series_id, point FROM user_raid_points WHERE raid_event_id = ?
+		ORDER BY user_id, series_id`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RaidPoint{}
+	for rows.Next() {
+		var p RaidPoint
+		if err := rows.Scan(&p.UserID, &p.SeriesID, &p.Point); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) RaidRewardsReceived(userID int64) (map[int]bool, error) {
+	rows, err := s.db.Query(`SELECT reward_id FROM user_raid_rewards WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) FinishRaidQuest(userID int64, live *QuestLive, stage QuestStage, play RaidPlay, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if live != nil {
+		res, err := tx.Exec(`UPDATE user_quest_lives SET finished = 1, result = ?, play_report = ?
+			WHERE user_id = ? AND quest_live_id = ? AND finished = 0`, live.Result, live.PlayReport, userID, live.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return ErrNotFound
+		}
+	}
+	if _, err := tx.Exec(`INSERT OR REPLACE INTO user_quest_stages (user_id, quest_type, stage_id, clear_status, best_love,
+		best_love_music_id, best_play_report, play_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, stage.QuestType, stage.StageID, stage.ClearStatus, stage.BestLove, stage.BestLoveMusicID,
+		stage.BestPlayReport, stage.PlayCount); err != nil {
+		return err
+	}
+	if play.Used > 0 {
+		if _, err := tx.Exec(`INSERT INTO user_raid_events (user_id, raid_event_id, used) VALUES (?, ?, ?)
+			ON CONFLICT (user_id, raid_event_id) DO UPDATE SET used = used + excluded.used`,
+			userID, play.EventID, play.Used); err != nil {
+			return err
+		}
+	}
+	if play.Point > 0 {
+		if _, err := tx.Exec(`INSERT INTO user_raid_points (user_id, raid_event_id, series_id, point) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, series_id) DO UPDATE SET point = point + excluded.point`,
+			userID, play.EventID, play.SeriesID, play.Point); err != nil {
+			return err
+		}
+	}
+	if err := insertRaidRewards(tx, userID, play.Rewards); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// insertRaidRewards marks raid rewards ids received: ErrNotEnough if one
+// was already.
+func insertRaidRewards(tx *sql.Tx, userID int64, ids []int) error {
+	now := ms(time.Now())
+	for _, id := range ids {
+		res, err := tx.Exec(`INSERT OR IGNORE INTO user_raid_rewards (user_id, reward_id, received_at) VALUES (?, ?, ?)`,
+			userID, id, now)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("raid reward %d: %w", id, ErrNotEnough)
+		}
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RecoverRaidStamina(userID int64, eventID int, day string, n int, jewel int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := spendJewel(tx, userID, jewel, 0); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO user_raid_events (user_id, raid_event_id, recovered, recovery_day, recovery_count)
+		VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (user_id, raid_event_id) DO UPDATE SET recovered = recovered + excluded.recovered,
+			recovery_count = CASE WHEN recovery_day = excluded.recovery_day THEN recovery_count + excluded.recovery_count
+				ELSE excluded.recovery_count END,
+			recovery_day = excluded.recovery_day`,
+		userID, eventID, n, day, n); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GrantRaidRewards(userID int64, ids []int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := insertRaidRewards(tx, userID, ids); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) SetRaidJoinMessage(userID int64, eventID int, message string) error {
+	_, err := s.db.Exec(`INSERT INTO user_raid_events (user_id, raid_event_id, joined, join_message) VALUES (?, ?, 1, ?)
+		ON CONFLICT (user_id, raid_event_id) DO UPDATE SET joined = 1, join_message = excluded.join_message`,
+		userID, eventID, message)
+	return err
+}
+
+func (s *SQLiteStore) SetRaidDream(userID int64, eventID int, name, message string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO user_raid_dreams (user_id, raid_event_id, player_name, message, created_at)
+		VALUES (?, ?, ?, ?, ?)`, userID, eventID, name, message, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) RaidDreams(eventID int) ([]RaidDream, error) {
+	rows, err := s.db.Query(`SELECT d.user_id, u.player_id, d.player_name, d.message, d.created_at
+		FROM user_raid_dreams d JOIN users u ON u.id = d.user_id
+		WHERE d.raid_event_id = ? ORDER BY d.created_at DESC, d.user_id`, eventID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RaidDream{}
+	for rows.Next() {
+		var d RaidDream
+		var at int64
+		if err := rows.Scan(&d.UserID, &d.PlayerID, &d.PlayerName, &d.Message, &at); err != nil {
+			return nil, err
+		}
+		d.At = fromMS(at)
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }

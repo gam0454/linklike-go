@@ -60,6 +60,18 @@ type Store struct {
 	GrandPrixDailyPoints       []GrandPrixDailyPointsRecord              // in id order
 	PresentTexts               map[int]string
 
+	// Raid events.
+	RaidEvents             *OrderedMap[int, *RaidEventsRecord]
+	RaidQuestSeries        map[int][]RaidQuestSeriesRecord // by raid event id, in id order
+	RaidQuestStages        *OrderedMap[int, *RaidQuestStagesRecord]
+	RaidReleaseConditions  map[int][]RaidQuestReleaseConditionRecord // by stage, in id order
+	RaidDropRateUps        []RaidQuestDropRateUpRecord               // in id order
+	RaidResources          map[int]*RaidResourceRecord               // by raid event id
+	RaidResourceAddDates   map[int][]RaidResourceAddDateRecord       // by raid resource id, in time order
+	RaidResourceRecoveries map[int][]RaidResourceRecoveryDatasRecord // by raid resource id, in order
+	RaidRewards            map[int][]RaidRewardsRecord               // by raid event id, in id order
+	RaidRewardDatas        map[int][]RaidRewardDatasRecord           // by raid reward id, in id order
+
 	// Gacha.
 	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
 	GachaPrices         map[int]*GachaPriceRecord            // by gacha series id
@@ -288,6 +300,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadGrandPrix(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadRaidEvents(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadDecks(masterDir); err != nil {

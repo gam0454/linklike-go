@@ -41,6 +41,7 @@ type questStage struct {
 	dream       *gamedata.DreamQuestStagesRecord
 	learning    *gamedata.MusicLearningQuestStagesRecord
 	grandPrix   *gamedata.GrandPrixQuestStagesRecord
+	raid        *gamedata.RaidQuestStagesRecord
 	gradeSquare *gamedata.GradeQuestSquareDatasRecord
 	gradeStage  *gamedata.GradeQuestStagesRecord
 }
@@ -84,6 +85,8 @@ func (s *QuestService) questStage(questType int, stageID int) (*questStage, erro
 		return s.learningQuestStage(stageID)
 	case questTypeGrandPrix:
 		return s.gpQuestStage(stageID)
+	case questTypeRaid:
+		return s.raidQuestStage(stageID)
 	default:
 		return nil, fmt.Errorf("quest type %d is not supported: %w", questType, ErrBadRequest)
 	}
@@ -202,6 +205,10 @@ func (s *QuestService) openStage(u *userdata.User, questType int64, stageID int,
 		open = s.learningStageOpen(ls, st.learning, now)
 	case questTypeGrandPrix:
 		if open, err = s.gpOpenStage(u, st.grandPrix, now); err != nil {
+			return nil, nil, err
+		}
+	case questTypeRaid:
+		if open, err = s.raidOpenStage(u, st.raid, now); err != nil {
 			return nil, nil, err
 		}
 	}
