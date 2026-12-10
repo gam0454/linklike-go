@@ -188,3 +188,116 @@ type ProfileSetCommentRequest struct {
 type ProfileSetCommentResponse struct {
 	Result bool `json:"result"`
 }
+
+type ProfileDeleteMyDesignRequest struct {
+	DProfileMyDesignsID string `json:"d_profile_my_designs_id"`
+}
+
+type ProfileDeleteMyDesignResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileGetMuteListResponse struct {
+	MuteList []Mute `json:"mute_list"`
+}
+
+type Mute struct {
+	PlayerID   string `json:"player_id"`
+	PlayerName string `json:"player_name"`
+}
+
+type ProfileGetMyDesignIconRequest struct {
+	DProfileMyDesignsID string `json:"d_profile_my_designs_id"`
+}
+
+type ProfileGetMyDesignIconResponse struct {
+	ProfileIconPartsInfo string `json:"profile_icon_parts_info"`
+}
+
+type ProfileGetProfileCardResponse struct {
+	ProfileCardPartsInfo string `json:"profile_card_parts_info"`
+}
+
+type ProfileGetProfileIconResponse struct {
+	ProfileIconPartsInfo string `json:"profile_icon_parts_info"`
+}
+
+type ProfileSetBirthdayRequest struct {
+	Birthday FlexTime `json:"birthday"`
+}
+
+type ProfileSetBirthdayResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetMuteRequest struct {
+	PlayerID string `json:"player_id"`
+}
+
+type ProfileSetMuteResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetMuteCancelRequest struct {
+	PlayerID string `json:"player_id"`
+}
+
+type ProfileSetMuteCancelResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetMyDesignNameRequest struct {
+	DProfileMyDesignsID string `json:"d_profile_my_designs_id"`
+	MyDesignName        string `json:"my_design_name"`
+}
+
+type ProfileSetMyDesignNameResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetProfileCardRequest struct {
+	DProfileMyDesignsID string `json:"d_profile_my_designs_id"`
+}
+
+type ProfileSetProfileCardResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetProfileIconRequest struct {
+	DProfileMyDesignsID string `json:"d_profile_my_designs_id"`
+}
+
+type ProfileSetProfileIconResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileSetReportRequest struct {
+	PlayerID   string           `json:"player_id"`
+	ReportType enums.ReportType `json:"report_type"`
+}
+
+type ProfileSetReportResponse struct {
+	Result bool `json:"result"`
+}
+
+type ProfileUseFanLevelPointStocksRequest struct {
+	UseStockList []UseFanLevelPointStock `json:"use_stock_list"`
+}
+
+type UseFanLevelPointStock struct {
+	CharactersID int `json:"characters_id"`
+	UseStock     int `json:"use_stock"`
+}
+
+type ProfileUseFanLevelPointStocksResponse struct {
+	SeasonFanLevelInfoList        []SeasonFanLevelInfoList `json:"season_fan_level_info_list"`
+	SeasonFanlevelPointStock      int                      `json:"season_fanlevel_point_stock"`
+	SeasonFanlevelPointStockLimit int                      `json:"season_fanlevel_point_stock_limit"`
+}
+
+type SeasonFanLevelInfoList struct {
+	CharactersID         int   `json:"characters_id"`
+	DSeasonFanLevel      int64 `json:"d_season_fan_level"`
+	DSeasonFanExperience int64 `json:"d_season_fan_experience"`
+	Grade                int   `json:"grade"`
+}

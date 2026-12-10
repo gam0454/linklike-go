@@ -940,6 +940,29 @@ type Store interface {
 	SetCurrentWallpaper(userID int64, id string) error
 	// SetClock saves the clock setting (JSON).
 	SetClock(userID int64, clock string) error
+	// ProfileDesigns returns the ids of the profile card and icon designs
+	// the user chose ('' if none).
+	ProfileDesigns(userID int64) (card, icon string, err error)
+	// SetProfileDesign makes the user's design id (of designType, 1 card
+	// or 2 icon) their profile card or icon; ErrNotFound if they have no
+	// such design.
+	SetProfileDesign(userID int64, designType int, id string) error
+	// RenameMyDesign renames the user's design id; ErrNotFound if they have
+	// none.
+	RenameMyDesign(userID int64, id, name string) error
+	// DeleteMyDesign deletes the user's design id (no longer their profile
+	// card or icon); ErrNotFound if they have none.
+	DeleteMyDesign(userID int64, id string) error
+	// Mutes returns the players the user muted, in the order they were
+	// muted.
+	Mutes(userID int64) ([]User, error)
+	// SetMute mutes (or unmutes) player targetID for the user.
+	SetMute(userID, targetID int64, mute bool) error
+	// Report records that the user reported player targetID for
+	// reportType.
+	Report(userID, targetID int64, reportType int) error
+	// MuteAndReport tells whether the user muted and reported targetID.
+	MuteAndReport(userID, targetID int64) (muted, reported bool, err error)
 	// Birthday returns the birthday the user set (nil if none).
 	Birthday(userID int64) (*time.Time, error)
 	// SetBirthday saves the user's birthday.

@@ -473,6 +473,26 @@ var migrations = []string{
 		current_wallpaper_id TEXT NOT NULL DEFAULT '',
 		clock TEXT NOT NULL DEFAULT ''
 	);`,
+	// 33: The profile card and icon designs the user chose, and the
+	// players they muted and reported.
+	`CREATE TABLE user_profile_settings (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id),
+		card_design_id TEXT NOT NULL DEFAULT '',
+		icon_design_id TEXT NOT NULL DEFAULT ''
+	);
+	CREATE TABLE user_mutes (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		target_id INTEGER NOT NULL REFERENCES users(id),
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, target_id)
+	);
+	CREATE TABLE user_reports (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		target_id INTEGER NOT NULL REFERENCES users(id),
+		report_type INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, target_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -3102,4 +3122,126 @@ func (s *SQLiteStore) SetClock(userID int64, clock string) error {
 	_, err := s.db.Exec(`INSERT INTO user_home_settings (user_id, clock) VALUES (?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET clock = excluded.clock`, userID, clock)
 	return err
+}
+
+func (s *SQLiteStore) ProfileDesigns(userID int64) (card, icon string, err error) {
+	err = s.db.QueryRow(`SELECT card_design_id, icon_design_id FROM user_profile_settings WHERE user_id = ?`, userID).Scan(&card, &icon)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return card, icon, err
+}
+
+// profileDesignColumn is the user_profile_settings column of the chosen
+// design of designType (1 card, 2 icon).
+func profileDesignColumn(designType int) (string, error) {
+	switch designType {
+	case 1:
+		return "card_design_id", nil
+	case 2:
+		return "icon_design_id", nil
+	}
+	return "", fmt.Errorf("design type %d: %w", designType, ErrNotFound)
+}
+
+func (s *SQLiteStore) SetProfileDesign(userID int64, designType int, id string) error {
+	col, err := profileDesignColumn(designType)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM user_my_designs WHERE user_id = ? AND id = ? AND design_type = ?`,
+		userID, id, designType).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(`INSERT INTO user_profile_settings (user_id, `+col+`) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET `+col+` = excluded.`+col, userID, id); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) RenameMyDesign(userID int64, id, name string) error {
+	res, err := s.db.Exec(`UPDATE user_my_designs SET name = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
+		name, ms(time.Now()), id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeleteMyDesign(userID int64, id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`DELETE FROM user_my_designs WHERE id = ? AND user_id = ?`, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(`UPDATE user_profile_settings SET
+		card_design_id = CASE WHEN card_design_id = ? THEN '' ELSE card_design_id END,
+		icon_design_id = CASE WHEN icon_design_id = ? THEN '' ELSE icon_design_id END
+		WHERE user_id = ?`, id, id, userID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) Mutes(userID int64) ([]User, error) {
+	rows, err := s.db.Query(`SELECT `+userColumnsQualified+` FROM user_mutes m JOIN users u ON u.id = m.target_id
+		WHERE m.user_id = ? ORDER BY m.created_at, u.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []User
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *u)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SetMute(userID, targetID int64, mute bool) error {
+	if !mute {
+		_, err := s.db.Exec(`DELETE FROM user_mutes WHERE user_id = ? AND target_id = ?`, userID, targetID)
+		return err
+	}
+	_, err := s.db.Exec(`INSERT INTO user_mutes (user_id, target_id, created_at) VALUES (?, ?, ?)
+		ON CONFLICT (user_id, target_id) DO NOTHING`, userID, targetID, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) Report(userID, targetID int64, reportType int) error {
+	_, err := s.db.Exec(`INSERT INTO user_reports (user_id, target_id, report_type, created_at) VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, target_id) DO UPDATE SET report_type = excluded.report_type, created_at = excluded.created_at`,
+		userID, targetID, reportType, ms(time.Now()))
+	return err
+}
+
+func (s *SQLiteStore) MuteAndReport(userID, targetID int64) (muted, reported bool, err error) {
+	err = s.db.QueryRow(`SELECT
+		EXISTS (SELECT 1 FROM user_mutes WHERE user_id = ? AND target_id = ?),
+		EXISTS (SELECT 1 FROM user_reports WHERE user_id = ? AND target_id = ?)`,
+		userID, targetID, userID, targetID).Scan(&muted, &reported)
+	return muted, reported, err
 }

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -44,12 +45,18 @@ func (s *ProfileService) GetInfo(u *userdata.User, req *dto.ProfileGetInfoReques
 	if err != nil {
 		return dto.ProfileGetInfoResponse{}, err
 	}
-	// No friends/circles/follows/mutes yet: everything is in its initial state.
+	var muted, reported bool
+	if u != nil && u.ID != target.ID {
+		if muted, reported, err = s.users.MuteAndReport(u.ID, target.ID); err != nil {
+			return dto.ProfileGetInfoResponse{}, err
+		}
+	}
+	// No friends/circles/follows yet: those are in their initial state.
 	return dto.ProfileGetInfoResponse{
 		ProfileInfo:         info,
 		IsOwn:               u != nil && u.ID == target.ID,
-		IsMute:              false,
-		IsReport:            false,
+		IsMute:              muted,
+		IsReport:            reported,
 		FriendRequestStatus: enums.FriendRequestStatusNotRequested,
 		CircleInviteStatus:  enums.CircleInviteStatusNotInvited,
 		FollowStatus:        enums.FollowStatusNotFollowing,
@@ -84,6 +91,16 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	if err != nil {
 		return dto.ProfileInfo{}, err
 	}
+	cardParts, iconParts, err := s.profileParts(u)
+	if err != nil {
+		return dto.ProfileInfo{}, err
+	}
+	var birthday time.Time // the zero time, 0001-01-01T00:00:00Z, when unset
+	if b, err := s.users.Birthday(u.ID); err != nil {
+		return dto.ProfileInfo{}, err
+	} else if b != nil {
+		birthday = *b
+	}
 	// The player's fan level is the sum of the member fan levels (as on the
 	// official server: 43 for members at 2+6+2+7+2+3+2+6+6+3+4). The stored
 	// users.fan_level (1111 from the old server) made the profile screen hang.
@@ -101,10 +118,11 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	return dto.ProfileInfo{
 		PlayerName:                      u.Name,
 		UserType:                        enums.UserTypeRegisterd,
-		ProfileIconPartsInfo:            emptyPartsInfo,
-		ProfileCardPartsInfo:            emptyPartsInfo,
+		ProfileIconPartsInfo:            iconParts,
+		ProfileCardPartsInfo:            cardParts,
 		FanLevel:                        fanLevel,
-		IsBirthdayChangeable:            false, // Birthday stays the zero time, 0001-01-01T00:00:00Z
+		Birthday:                        birthday,
+		IsBirthdayChangeable:            false,
 		EntryTime:                       u.CreatedAt,
 		PlayerID:                        u.PlayerID,
 		Comment:                         u.Comment,
@@ -321,12 +339,20 @@ func unquoteParts(parts string) string {
 }
 
 // myDesignList returns u's designs of type t. The official server always
-// marks one design as in use (the profile edit screen hangs without one);
-// until set_profile_card / set_profile_icon exist that is the oldest.
+// marks one design as in use (the profile edit screen hangs without one):
+// the one set with set_profile_card / set_profile_icon, else the oldest.
 func (s *ProfileService) myDesignList(u *userdata.User, t enums.MyDesignType) ([]dto.MyDesignInfo, error) {
 	designs, err := s.users.MyDesigns(u.ID, int(t))
 	if err != nil {
 		return nil, err
+	}
+	chosen, err := s.chosenDesign(u, t)
+	if err != nil {
+		return nil, err
+	}
+	setting := slices.IndexFunc(designs, func(d userdata.MyDesign) bool { return d.ID == chosen })
+	if setting < 0 {
+		setting = 0
 	}
 	list := make([]dto.MyDesignInfo, 0, len(designs))
 	for i, d := range designs {
@@ -335,10 +361,58 @@ func (s *ProfileService) myDesignList(u *userdata.User, t enums.MyDesignType) ([
 			MyDesignType:        enums.MyDesignType(d.Type),
 			MyDesignPartsInfo:   unquoteParts(d.PartsInfo),
 			MyDesignName:        d.Name,
-			IsSetting:           i == 0,
+			IsSetting:           i == setting,
 		})
 	}
 	return list, nil
+}
+
+// chosenDesign is the id of u's profile card or icon design (” if none).
+func (s *ProfileService) chosenDesign(u *userdata.User, t enums.MyDesignType) (string, error) {
+	card, icon, err := s.users.ProfileDesigns(u.ID)
+	if t == enums.DesignTypeCard {
+		return card, err
+	}
+	return icon, err
+}
+
+// profileParts returns the parts info of u's profile card and icon: those
+// of the chosen designs, else emptyPartsInfo.
+func (s *ProfileService) profileParts(u *userdata.User) (card, icon string, err error) {
+	if card, err = s.chosenParts(u, enums.DesignTypeCard); err != nil {
+		return "", "", err
+	}
+	icon, err = s.chosenParts(u, enums.DesignTypeIcon)
+	return card, icon, err
+}
+
+func (s *ProfileService) chosenParts(u *userdata.User, t enums.MyDesignType) (string, error) {
+	id, err := s.chosenDesign(u, t)
+	if err != nil || id == "" {
+		return emptyPartsInfo, err
+	}
+	d, err := s.myDesign(u, t, id)
+	if errors.Is(err, ErrBadRequest) {
+		return emptyPartsInfo, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return unquoteParts(d.PartsInfo), nil
+}
+
+// myDesign finds u's design id of type t (ErrBadRequest if there is none).
+func (s *ProfileService) myDesign(u *userdata.User, t enums.MyDesignType, id string) (*userdata.MyDesign, error) {
+	designs, err := s.users.MyDesigns(u.ID, int(t))
+	if err != nil {
+		return nil, err
+	}
+	for i := range designs {
+		if designs[i].ID == id {
+			return &designs[i], nil
+		}
+	}
+	return nil, fmt.Errorf("player %s has no design %q of type %d: %w", u.PlayerID, id, t, ErrBadRequest)
 }
 
 // SetMyDesignCard is profile/set_my_design_card: without an id it saves a new
@@ -399,3 +473,173 @@ func (s *ProfileService) SetComment(u *userdata.User, req *dto.ProfileSetComment
 // value. The client parses parts info as JSON, and the profile screen hangs
 // on "".
 const emptyPartsInfo = `""`
+
+// GetProfileCard is profile/get_profile_card: the parts of u's profile card.
+func (s *ProfileService) GetProfileCard(u *userdata.User) (dto.ProfileGetProfileCardResponse, error) {
+	parts, err := s.chosenParts(u, enums.DesignTypeCard)
+	return dto.ProfileGetProfileCardResponse{ProfileCardPartsInfo: parts}, err
+}
+
+// GetProfileIcon is profile/get_profile_icon: the parts of u's profile icon.
+func (s *ProfileService) GetProfileIcon(u *userdata.User) (dto.ProfileGetProfileIconResponse, error) {
+	parts, err := s.chosenParts(u, enums.DesignTypeIcon)
+	return dto.ProfileGetProfileIconResponse{ProfileIconPartsInfo: parts}, err
+}
+
+// GetMyDesignIcon is profile/get_my_design_icon: the parts of one of u's
+// icon designs.
+func (s *ProfileService) GetMyDesignIcon(u *userdata.User, req *dto.ProfileGetMyDesignIconRequest) (dto.ProfileGetMyDesignIconResponse, error) {
+	d, err := s.myDesign(u, enums.DesignTypeIcon, req.DProfileMyDesignsID)
+	if err != nil {
+		return dto.ProfileGetMyDesignIconResponse{}, err
+	}
+	return dto.ProfileGetMyDesignIconResponse{ProfileIconPartsInfo: unquoteParts(d.PartsInfo)}, nil
+}
+
+// SetProfileCard is profile/set_profile_card: u's card design becomes their
+// profile card.
+func (s *ProfileService) SetProfileCard(u *userdata.User, req *dto.ProfileSetProfileCardRequest) (dto.ProfileSetProfileCardResponse, error) {
+	if err := s.setProfileDesign(u, enums.DesignTypeCard, req.DProfileMyDesignsID); err != nil {
+		return dto.ProfileSetProfileCardResponse{}, err
+	}
+	if err := countMission(s.store, s.users, u, enums.MissionConditionChangeProfileCard); err != nil {
+		return dto.ProfileSetProfileCardResponse{}, err
+	}
+	return dto.ProfileSetProfileCardResponse{Result: true}, nil
+}
+
+// SetProfileIcon is profile/set_profile_icon: u's icon design becomes their
+// profile icon.
+func (s *ProfileService) SetProfileIcon(u *userdata.User, req *dto.ProfileSetProfileIconRequest) (dto.ProfileSetProfileIconResponse, error) {
+	if err := s.setProfileDesign(u, enums.DesignTypeIcon, req.DProfileMyDesignsID); err != nil {
+		return dto.ProfileSetProfileIconResponse{}, err
+	}
+	return dto.ProfileSetProfileIconResponse{Result: true}, nil
+}
+
+func (s *ProfileService) setProfileDesign(u *userdata.User, t enums.MyDesignType, id string) error {
+	err := s.users.SetProfileDesign(u.ID, int(t), id)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return fmt.Errorf("player %s has no design %q of type %d: %w", u.PlayerID, id, t, ErrBadRequest)
+	}
+	return err
+}
+
+// SetMyDesignName is profile/set_my_design_name: renames one of u's designs.
+func (s *ProfileService) SetMyDesignName(u *userdata.User, req *dto.ProfileSetMyDesignNameRequest) (dto.ProfileSetMyDesignNameResponse, error) {
+	err := s.users.RenameMyDesign(u.ID, req.DProfileMyDesignsID, req.MyDesignName)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return dto.ProfileSetMyDesignNameResponse{}, fmt.Errorf("player %s has no design %q: %w", u.PlayerID, req.DProfileMyDesignsID, ErrBadRequest)
+	}
+	return dto.ProfileSetMyDesignNameResponse{Result: err == nil}, err
+}
+
+// DeleteMyDesign is profile/delete_my_design: deletes one of u's designs. A
+// deleted profile card or icon falls back to the oldest design.
+func (s *ProfileService) DeleteMyDesign(u *userdata.User, req *dto.ProfileDeleteMyDesignRequest) (dto.ProfileDeleteMyDesignResponse, error) {
+	err := s.users.DeleteMyDesign(u.ID, req.DProfileMyDesignsID)
+	if errors.Is(err, userdata.ErrNotFound) {
+		return dto.ProfileDeleteMyDesignResponse{}, fmt.Errorf("player %s has no design %q: %w", u.PlayerID, req.DProfileMyDesignsID, ErrBadRequest)
+	}
+	return dto.ProfileDeleteMyDesignResponse{Result: err == nil}, err
+}
+
+// SetBirthday is profile/set_birthday: saves u's birthday (the date only).
+func (s *ProfileService) SetBirthday(u *userdata.User, req *dto.ProfileSetBirthdayRequest) (dto.ProfileSetBirthdayResponse, error) {
+	b := req.Birthday.Time
+	if b.IsZero() || b.After(time.Now()) {
+		return dto.ProfileSetBirthdayResponse{}, fmt.Errorf("profile/set_birthday: birthday %v: %w", b, ErrBadRequest)
+	}
+	if err := s.users.SetBirthday(u.ID, time.Date(b.Year(), b.Month(), b.Day(), 0, 0, 0, 0, time.UTC)); err != nil {
+		return dto.ProfileSetBirthdayResponse{}, err
+	}
+	return dto.ProfileSetBirthdayResponse{Result: true}, nil
+}
+
+// otherPlayer finds the player a mute or report is about; nobody can mute or
+// report themselves.
+func (s *ProfileService) otherPlayer(api string, u *userdata.User, playerID string) (*userdata.User, error) {
+	target, err := s.userByPlayerID(api, playerID)
+	if err != nil {
+		return nil, err
+	}
+	if target.ID == u.ID {
+		return nil, fmt.Errorf("%s: player %s is the caller: %w", api, playerID, ErrBadRequest)
+	}
+	return target, nil
+}
+
+// GetMuteList is profile/get_mute_list: the players u muted, in the order
+// they were muted.
+func (s *ProfileService) GetMuteList(u *userdata.User) (dto.ProfileGetMuteListResponse, error) {
+	users, err := s.users.Mutes(u.ID)
+	if err != nil {
+		return dto.ProfileGetMuteListResponse{}, err
+	}
+	list := make([]dto.Mute, 0, len(users))
+	for _, m := range users {
+		list = append(list, dto.Mute{PlayerID: m.PlayerID, PlayerName: m.Name})
+	}
+	return dto.ProfileGetMuteListResponse{MuteList: list}, nil
+}
+
+// SetMute is profile/set_mute: u mutes another player.
+func (s *ProfileService) SetMute(u *userdata.User, req *dto.ProfileSetMuteRequest) (dto.ProfileSetMuteResponse, error) {
+	target, err := s.otherPlayer("profile/set_mute", u, req.PlayerID)
+	if err == nil {
+		err = s.users.SetMute(u.ID, target.ID, true)
+	}
+	return dto.ProfileSetMuteResponse{Result: err == nil}, err
+}
+
+// SetMuteCancel is profile/set_mute_cancel: u unmutes another player.
+func (s *ProfileService) SetMuteCancel(u *userdata.User, req *dto.ProfileSetMuteCancelRequest) (dto.ProfileSetMuteCancelResponse, error) {
+	target, err := s.otherPlayer("profile/set_mute_cancel", u, req.PlayerID)
+	if err == nil {
+		err = s.users.SetMute(u.ID, target.ID, false)
+	}
+	return dto.ProfileSetMuteCancelResponse{Result: err == nil}, err
+}
+
+// SetReport is profile/set_report: u reports another player. The report is
+// only recorded (get_info shows is_report).
+func (s *ProfileService) SetReport(u *userdata.User, req *dto.ProfileSetReportRequest) (dto.ProfileSetReportResponse, error) {
+	if !req.ReportType.Valid() {
+		return dto.ProfileSetReportResponse{}, fmt.Errorf("profile/set_report: report type %d: %w", req.ReportType, ErrBadRequest)
+	}
+	target, err := s.otherPlayer("profile/set_report", u, req.PlayerID)
+	if err == nil {
+		err = s.users.Report(u.ID, target.ID, int(req.ReportType))
+	}
+	return dto.ProfileSetReportResponse{Result: err == nil}, err
+}
+
+// UseFanLevelPointStocks is profile/use_fanlevel_point_stocks. The fan
+// level point stock is not implemented and always empty (0 / 0, as
+// get_fan_level_info says), so any use is refused; using nothing returns the
+// season fan levels.
+func (s *ProfileService) UseFanLevelPointStocks(u *userdata.User, req *dto.ProfileUseFanLevelPointStocksRequest) (dto.ProfileUseFanLevelPointStocksResponse, error) {
+	ids := s.fan.Characters()
+	for _, use := range req.UseStockList {
+		if use.UseStock < 0 || !slices.Contains(ids, use.CharactersID) {
+			return dto.ProfileUseFanLevelPointStocksResponse{}, fmt.Errorf("use_fanlevel_point_stocks: %+v: %w", use, ErrBadRequest)
+		}
+		if use.UseStock > 0 {
+			return dto.ProfileUseFanLevelPointStocksResponse{}, fmt.Errorf("use_fanlevel_point_stocks: %d points for character %d, the stock is empty: %w", use.UseStock, use.CharactersID, ErrBadRequest)
+		}
+	}
+	fans, _, err := s.fan.Levels(u)
+	if err != nil {
+		return dto.ProfileUseFanLevelPointStocksResponse{}, err
+	}
+	list := make([]dto.SeasonFanLevelInfoList, 0, len(ids))
+	for _, id := range ids {
+		f := fans[id]
+		list = append(list, dto.SeasonFanLevelInfoList{
+			CharactersID:         id,
+			DSeasonFanLevel:      int64(f.SeasonLevel),
+			DSeasonFanExperience: f.SeasonExp,
+		})
+	}
+	return dto.ProfileUseFanLevelPointStocksResponse{SeasonFanLevelInfoList: list}, nil
+}

@@ -53,6 +53,7 @@ const (
 	MissionConditionHomeWallpaperChange      MissionConditionType = 120
 	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121
 	MissionConditionChangeClockDesign        MissionConditionType = 122
+	MissionConditionChangeProfileCard        MissionConditionType = 124
 )
 
 // BeginnerMissionStatus is a beginner mission's state in

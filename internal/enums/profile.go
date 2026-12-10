@@ -69,3 +69,13 @@ const (
 )
 
 func (e FanLevelPointEarnType) Valid() bool { return oneOf(int(e), 1, 2, 3, 4, 5, 6) }
+
+// ReportType mirrors the client enum of the same name.
+type ReportType int
+
+const (
+	ReportTypeInappropriate ReportType = 1
+	ReportTypeCheating      ReportType = 2
+)
+
+func (e ReportType) Valid() bool { return oneOf(int(e), 1, 2) }
