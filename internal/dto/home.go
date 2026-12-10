@@ -22,10 +22,12 @@ type UserIconFrame struct {
 	PickupTime time.Time `json:"pickup_time"`
 }
 
+// HomeGetCustomSettingResponse: user_icon_frame is EmitDefaultValue =
+// False, and the official server leaves it out when the player has no frames.
 type HomeGetCustomSettingResponse struct {
 	StickerInfoList  []int           `json:"sticker_info_list"`
 	UserCardDataList []int           `json:"user_card_data_list"`
-	UserIconFrame    []UserIconFrame `json:"user_icon_frame"`
+	UserIconFrame    []UserIconFrame `json:"user_icon_frame,omitempty"`
 	ProfileInfo      ProfileInfo     `json:"profile_info"`
 }
 
