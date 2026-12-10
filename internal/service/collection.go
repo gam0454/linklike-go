@@ -56,8 +56,9 @@ func (s *CollectionService) SetMusicPlay(u *userdata.User, req *dto.SetMusicPlay
 
 // Sticker requirement types (stickers.tsv requirement_type) whose progress
 // this server counts; the others (serial codes, present box only, skill
-// level-ups, login days) stay at 0 until owned.
+// level-ups) stay at 0 until owned.
 const (
+	stickerReqLoginCount   = 1
 	stickerReqMissionCount = 3
 	stickerReqLimitBreak   = 5 // requirement_value is a card series
 	stickerReqMusicMastery = 7 // requirement_value is a music
@@ -146,8 +147,14 @@ func (s *CollectionService) stickerProgress(u *userdata.User) (func(*gamedata.St
 	if err != nil {
 		return nil, err
 	}
+	loginDays, err := s.users.LoginDays(u.ID)
+	if err != nil {
+		return nil, err
+	}
 	return func(st *gamedata.StickersRecord) int64 {
 		switch st.RequirementType {
+		case stickerReqLoginCount:
+			return int64(loginDays)
 		case stickerReqMissionCount:
 			return cleared
 		case stickerReqLimitBreak:

@@ -69,3 +69,35 @@ func TestStickerListShowsUnowned(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginDaysCountOncePerGameDay(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "ME", DeviceSpecificID: "d1", Name: "Me"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, day := range []string{"2026-12-01", "2026-12-01", "2026-12-02", "2026-12-02", "2026-12-05"} {
+		added, err := users.AddLoginDay(u.ID, day)
+		if err != nil || added != (i%2 == 0) {
+			t.Fatalf("day %d (%s): added %v, %v", i, day, added, err)
+		}
+	}
+	if n, err := users.LoginDays(u.ID); err != nil || n != 3 {
+		t.Fatalf("login days = %d, %v; want 3", n, err)
+	}
+
+	store := &gamedata.Store{Stickers: gamedata.NewOrderedMap[int, *gamedata.StickersRecord](), CardDatas: gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()}
+	store.Stickers.Put(1, &gamedata.StickersRecord{ID: 1, RequirementType: stickerReqLoginCount, RequirementDetail: "LOGIN_COUNT", RequirementValue: 7})
+	store.Stickers.Put(2, &gamedata.StickersRecord{ID: 2, RequirementType: stickerReqLoginCount, RequirementDetail: "LOGIN_COUNT", RequirementValue: 2})
+	res, err := NewCollectionService(store, users).GetStickerList(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := []int64{res.StickerInfoList[0].RequirementProgress, res.StickerInfoList[1].RequirementProgress}; p[0] != 3 || p[1] != 2 {
+		t.Fatalf("progress = %v, want [3 2] (capped at the requirement)", p)
+	}
+}

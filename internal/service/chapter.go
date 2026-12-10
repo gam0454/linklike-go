@@ -360,6 +360,17 @@ func addChapterProgress(store *gamedata.Store, users userdata.Store, u *userdata
 	return nil
 }
 
+// countLoginDay counts the game day of now once toward u's total login
+// days (the login count stickers) and the current chapter's login day
+// missions.
+func countLoginDay(store *gamedata.Store, users userdata.Store, u *userdata.User, now time.Time) error {
+	day, _ := gameDay(now)
+	if _, err := users.AddLoginDay(u.ID, day); err != nil {
+		return err
+	}
+	return countChapterLogin(store, users, u, now)
+}
+
 // countChapterLogin counts today (the game day) once on the current
 // chapter's login day missions.
 func countChapterLogin(store *gamedata.Store, users userdata.Store, u *userdata.User, now time.Time) error {

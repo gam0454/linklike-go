@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"link-like-lovelive/internal/userdata"
 )
@@ -25,6 +26,12 @@ func NewHomeService(profiles *ProfileService, loginBonus *LoginBonusService) *Ho
 // is_login_bonus telling whether a login bonus is waiting today. Keys keep
 // the template's (the official) order.
 func (s *HomeService) GetHome(u *userdata.User) (string, error) {
+	// A session can outlast the game day it logged in on: the home screen
+	// counts the new day too.
+	day, _ := gameDay(time.Now())
+	if _, err := s.profiles.users.AddLoginDay(u.ID, day); err != nil {
+		return "", err
+	}
 	fields, err := objectFields(homeTemplate)
 	if err != nil {
 		return "", fmt.Errorf("home template: %w", err)

@@ -1170,6 +1170,11 @@ type Store interface {
 	// (and takes nothing) if the story was unlocked already.
 	UnlockAdv(userID int64, advDataID, itemID int, num int64) (bool, error)
 
+	// LoginDays returns on how many game days the user has logged in.
+	LoginDays(userID int64) (int, error)
+	// AddLoginDay counts game day day once; it reports whether it was new.
+	AddLoginDay(userID int64, day string) (bool, error)
+
 	// BoxEvent returns the user's state in box event eventID (zero if
 	// never played).
 	BoxEvent(userID int64, eventID int) (*BoxEventState, error)

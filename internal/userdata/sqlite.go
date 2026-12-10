@@ -663,6 +663,12 @@ var migrations = []string{
 		unlocked_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, adv_data_id)
 	);`,
+	// 42: how many game days a user has logged in on, and the last one.
+	`CREATE TABLE user_login_days (
+		user_id  INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		days     INTEGER NOT NULL,
+		last_day TEXT    NOT NULL
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
