@@ -222,3 +222,13 @@ func (e LiveTimelineType) Valid() bool {
 	}
 	return false
 }
+
+// LiveHoldType is a withlive broadcast's state.
+type LiveHoldType int
+
+const (
+	LiveHoldTypeBeforeHold   LiveHoldType = 1
+	LiveHoldTypeHolding      LiveHoldType = 2
+	LiveHoldTypeExtraHolding LiveHoldType = 3
+	LiveHoldTypeEnded        LiveHoldType = 4
+)

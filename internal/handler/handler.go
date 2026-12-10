@@ -44,6 +44,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerTutorial(mux, users)
 	registerUser(mux, store, sessions, users)
 	registerWebview(mux, store, users)
+	registerWithlive(mux)
 
 	return withUser(sessions, withJSONErrors(mux))
 }
