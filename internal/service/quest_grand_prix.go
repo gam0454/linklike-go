@@ -62,9 +62,9 @@ const (
 )
 
 // gpSingerCountRates is the point rate by the number of the song's singers
-// (index 1-12): 21/(2n+5), as the official 1: ×3.00, 2: ×2.33, 3: ×1.90,
-// 4: ×1.61, 8: ×1.00 and 11: ×0.77 are.
-var gpSingerCountRates = []int{0, 30000, 23300, 19000, 16100, 14000, 12400, 11100, 10000, 9100, 8400, 7700, 7200}
+// (index 1-12): 21/(2n+5) rounded down to two decimals, as the official
+// 1: ×3.00, 2: ×2.33, 3: ×1.90, 4: ×1.61, 8: ×1.00 and 11: ×0.77 are.
+var gpSingerCountRates = []int{0, 30000, 23300, 19000, 16100, 14000, 12300, 11000, 10000, 9100, 8400, 7700, 7200}
 
 // gpPlayCountRate is the point rate of a series' nth counted live of the
 // day: ×1.00 for the first three, then ×0.95, ×0.92 and 0.03 less each
