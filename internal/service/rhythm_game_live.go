@@ -27,8 +27,10 @@ const (
 //
 //   - clear: remain_mental > 0 (absent counts as cleared); full combo if no
 //     note is Miss or Bad, all perfect if every note is Perfect or better;
-//   - mastery: a clear earns the difficulty's gain_music_exp (musicscores.tsv)
-//     times the stamina magnification; the level follows musiclevels.tsv;
+//   - mastery: every play (cleared or not) earns the difficulty's
+//     gain_music_exp (musicscores.tsv) times the consumed play points and
+//     the マスタリー習得度 campaign; the level follows musiclevels.tsv;
+//   - drops: the chart's drop series (musicdroprewards.tsv), see rollDrops;
 //   - best results: high score, technical score, max combo and clear lamp
 //     only go up; their C/B/A/S grades follow musicscorerewards.tsv, and each
 //     grade reached for the first time pays its reward (as items);
@@ -37,7 +39,7 @@ const (
 //   - step-up beginner missions advanced by the play;
 //   - an auto play uses one of today's tickets.
 //
-// Drop rewards and campaigns are not implemented (empty lists).
+// applied_campaign_types lists the running スクールアイドルショウ campaigns.
 func (s *RhythmGameService) SetFinish(u *userdata.User, req *dto.RhythmGameLiveSetFinishRequest) (dto.RhythmGameLiveSetFinishResponse, error) {
 	live, err := s.currentLive(u, false)
 	if err != nil {
@@ -105,10 +107,16 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		}
 	}
 	scoreBefore.Difficulty = live.Difficulty
+	now := time.Now()
+	dropCoef, masteryCoef := rhythmGameCoefficients(live)
+	rates, applied := rhythmGameCampaigns(s.store, now)
+	if live.GrandPrixSeriesID != 0 {
+		rates, applied = nil, []enums.CampaignType{}
+	}
 	after := before
 	after.Scores = nil
-	if cleared {
-		after.MasteryExp += int64(chart.GainMusicExp(live.Difficulty) * live.StaminaMagnification)
+	if cleared || live.GrandPrixSeriesID == 0 { // a grand prix live keeps the old clear-only rule
+		after.MasteryExp += int64(chart.GainMusicExp(live.Difficulty) * masteryCoef * campaignRate(rates, enums.CampaignTypeLearningLiveExpUp) / rhythmGameCampaignDenom)
 	}
 	after.MasteryLevel = s.store.MusicMasteryLevel(after.MasteryExp)
 	after.HighScore = max(before.HighScore, score)
@@ -184,7 +192,9 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		classAfter = append(classAfter, c)
 	}
 
-	now := time.Now()
+	drops, dropItems := s.rollDrops(chart, live.Difficulty, req.EnableAuto, dropCoef, rates, now)
+	items = append(items, dropItems...)
+
 	newState := *state
 	newState.StarTotalCount = stars
 	if req.EnableAuto {
@@ -223,7 +233,7 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 			MusicMasteryExpAfter:  after.MasteryExp,
 			OwnStatus:             enums.MusicOwnStatusOwned,
 		},
-		DropRewardList: []dto.RhythmGameReward{},
+		DropRewardList: drops,
 		MusicScoreMissionResult: dto.MusicScoreMissionInfo{
 			HighScoreBefore:                  before.HighScore,
 			HighScoreAfter:                   after.HighScore,
@@ -241,7 +251,7 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		ClassMissionProgressList: classInfo,
 		AutoPlayTicketInfo:       autoPlayTicket(&newState, now),
 		RhythmGameStarTotalCount: stars,
-		AppliedCampaignTypes:     []enums.CampaignType{},
+		AppliedCampaignTypes:     applied,
 	}, nil
 }
 

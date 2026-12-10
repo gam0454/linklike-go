@@ -15,6 +15,7 @@ type RhythmGameService struct {
 	store *gamedata.Store
 	users userdata.Store
 	fan   *FanLevelService
+	rng   func(n int) int // rand.IntN when nil; tests replace it
 }
 
 func NewRhythmGameService(store *gamedata.Store, users userdata.Store, fan *FanLevelService) *RhythmGameService {
@@ -227,11 +228,11 @@ func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSe
 	if !slices.ContainsFunc(decks, func(d userdata.Deck) bool { return d.DeckNo == req.UseSlotNo }) {
 		return nil, fmt.Errorf("no deck %d: %w", req.UseSlotNo, ErrBadRequest)
 	}
-	mag := 1
+	mag := 0
 	if req.ConsumeStaminaMagnification != nil {
 		mag = *req.ConsumeStaminaMagnification
 	}
-	if mag < 1 {
+	if mag < 0 || mag > rhythmGameMaxRate {
 		return nil, fmt.Errorf("bad stamina magnification %d: %w", mag, ErrBadRequest)
 	}
 	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame, req.FriendCardPlayerID, req.FriendCardID); err != nil {
