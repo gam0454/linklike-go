@@ -20,9 +20,24 @@ import (
 // to hard-code.
 const (
 	profileFriendMaxNum       = 30
-	profileMusicNum           = 185
 	profileStandardLiveMaxNum = 900
 )
+
+// learnedMusicNum is how many songs u has: those released from the start
+// and those learned with Music Pt. (185 for an official new account).
+func (s *ProfileService) learnedMusicNum(u *userdata.User) (int64, error) {
+	saved, err := s.users.RhythmGameMusics(u.ID)
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	for _, m := range s.store.Musics.Values() {
+		if musicLearned(m, saved) {
+			n++
+		}
+	}
+	return n, nil
+}
 
 type ProfileService struct {
 	store *gamedata.Store
@@ -127,6 +142,10 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 			MemberFanLevel:  int64(f.MemberLevel),
 		})
 	}
+	musicNum, err := s.learnedMusicNum(u)
+	if err != nil {
+		return dto.ProfileInfo{}, err
+	}
 	return dto.ProfileInfo{
 		PlayerName:                      u.Name,
 		UserType:                        enums.UserTypeRegisterd,
@@ -144,7 +163,7 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 		StickerNum:                      int64(len(stickers)),
 		CardNum:                         int64(len(cards)),
 		FriendMaxNum:                    profileFriendMaxNum,
-		MusicNum:                        profileMusicNum,
+		MusicNum:                        musicNum,
 		MusicMaxNum:                     int64(s.store.Musics.Len()),
 		StandardLiveMaxNum:              profileStandardLiveMaxNum,
 		GradeLiveSeriesTopClearRankList: []dto.GradeLiveSeriesTopClearRank{},
