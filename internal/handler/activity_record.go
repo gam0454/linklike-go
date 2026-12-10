@@ -5,11 +5,12 @@ import (
 
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/service"
+	"link-like-lovelive/internal/userdata"
 )
 
 // registerActivityRecord ports ActivityRecordController.
-func registerActivityRecord(mux *http.ServeMux, store *gamedata.Store) {
-	s := service.NewActivityRecordService(store)
+func registerActivityRecord(mux *http.ServeMux, store *gamedata.Store, users userdata.Store) {
+	s := service.NewActivityRecordService(store, users)
 	mux.HandleFunc("POST /v1/activity_record/get_top", noBody(s.GetTop))
-	mux.HandleFunc("POST /v1/activity_record/play_adv_data", post(s.PlayAdvData))
+	mux.HandleFunc("POST /v1/activity_record/play_adv_data", postAs(userOptional, s.PlayAdvData))
 }

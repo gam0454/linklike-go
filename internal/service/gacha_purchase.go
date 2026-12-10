@@ -484,6 +484,9 @@ func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRe
 	if err != nil {
 		return dto.GachaSetPurchaseResponse{}, err
 	}
+	if err := addMissionProgress(s.store, s.users, u, enums.MissionConditionTotalGachaCount, int64(play.draws)); err != nil {
+		return dto.GachaSetPurchaseResponse{}, err
+	}
 	resp.GachaGuaranteePoint = dto.GachaGuaranteePoint{ExchangePointID: g.GachaExchangePointID}
 	if g.GachaExchangePointID != 0 {
 		resp.GachaGuaranteePoint.UserGuaranteePointNumBefore = before

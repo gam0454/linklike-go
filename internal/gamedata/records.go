@@ -471,6 +471,17 @@ type MissionRewardsRecord struct {
 	RewardTextID   int
 }
 
+// BeginnerMissionBannerRewardsRecord is beginnermissionbannerrewards.tsv:
+// the reward of the banner of beginner mission tab MissionType, Num of
+// ItemID (an enums.ItemType ItemType).
+type BeginnerMissionBannerRewardsRecord struct {
+	ID          int
+	MissionType int
+	ItemType    int
+	ItemID      int
+	Num         int
+}
+
 // MissionAchieveRewardsRecord is missionachieverewards.tsv: the reward of a
 // mission tab for reaching AchieveMarkNum achieved missions.
 type MissionAchieveRewardsRecord struct {

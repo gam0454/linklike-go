@@ -27,9 +27,10 @@ type Store struct {
 	CardRarities              *OrderedMap[int, *CardRaritiesRecord]
 	Items                     *OrderedMap[int, *ItemsRecord]
 	Missions                  *OrderedMap[int, *MissionsRecord]
-	MissionRewards            map[int][]MissionRewardsRecord        // by missions id, in id order
-	MissionAchieveRewards     map[int][]MissionAchieveRewardsRecord // by mission type, in sort order
-	CommonMissions            []CommonMissionsRecord                // in order id order
+	MissionRewards            map[int][]MissionRewardsRecord               // by missions id, in id order
+	MissionAchieveRewards     map[int][]MissionAchieveRewardsRecord        // by mission type, in sort order
+	BeginnerBannerRewards     map[int][]BeginnerMissionBannerRewardsRecord // by mission type, in id order
+	CommonMissions            []CommonMissionsRecord                       // in order id order
 	MusicScoreRewardDatas     *OrderedMap[int, *MusicScoreRewardDatasRecord]
 	musicScoreRewards         map[[2]int]*MusicScoreRewardsRecord // by {series, type}
 	MusicLevels               []MusicLevelsRecord                 // by TotalExp
@@ -289,6 +290,15 @@ func Load(masterDir, dbPath string) (*Store, error) {
 	s.MissionAchieveRewards = make(map[int][]MissionAchieveRewardsRecord)
 	for _, r := range achieveRewards {
 		s.MissionAchieveRewards[r.MissionType] = append(s.MissionAchieveRewards[r.MissionType], r)
+	}
+	bannerRewards, err := LoadMaster[BeginnerMissionBannerRewardsRecord](masterDir, "beginnermissionbannerrewards.tsv")
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(bannerRewards, func(i, j int) bool { return bannerRewards[i].ID < bannerRewards[j].ID })
+	s.BeginnerBannerRewards = make(map[int][]BeginnerMissionBannerRewardsRecord)
+	for _, r := range bannerRewards {
+		s.BeginnerBannerRewards[r.MissionType] = append(s.BeginnerBannerRewards[r.MissionType], r)
 	}
 	if s.CommonMissions, err = LoadMaster[CommonMissionsRecord](masterDir, "commonmissions.tsv"); err != nil {
 		return nil, err

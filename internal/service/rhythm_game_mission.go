@@ -38,6 +38,9 @@ func (s *RhythmGameService) SetMusic(u *userdata.User, req *dto.RhythmGameSetMus
 	if err != nil {
 		return dto.RhythmGameSetMusicResponse{}, err
 	}
+	if err := countMission(s.store, s.users, u, enums.MissionConditionMusicReleaseCount); err != nil {
+		return dto.RhythmGameSetMusicResponse{}, err
+	}
 	held, err := s.heldItem(u, musicPtItemID)
 	if err != nil {
 		return dto.RhythmGameSetMusicResponse{}, err

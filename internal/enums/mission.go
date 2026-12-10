@@ -35,11 +35,20 @@ func (e MissionRewardType) Valid() bool { return oneOf(int(e), 1, 2) }
 type MissionConditionType int
 
 const (
+	MissionConditionStandardLiveClear        MissionConditionType = 2
+	MissionConditionDailyLiveClear           MissionConditionType = 3
+	MissionConditionMusicReleaseCount        MissionConditionType = 14
 	MissionConditionGetUniqueCardCount       MissionConditionType = 20
 	MissionConditionTotalStyleLevel          MissionConditionType = 30
 	MissionConditionTotalEvolution           MissionConditionType = 40
 	MissionConditionTotalSkillLevelUp        MissionConditionType = 41
 	MissionConditionMemberFanLevel           MissionConditionType = 60
+	MissionConditionMaxStyleLevel            MissionConditionType = 31
+	MissionConditionWatchStoryPart           MissionConditionType = 70
+	MissionConditionTotalGachaCount          MissionConditionType = 100
+	MissionConditionSelectTicketCount        MissionConditionType = 101
+	MissionConditionMemberReleaseScreen      MissionConditionType = 111
+	MissionConditionAceCardPreference        MissionConditionType = 112
 	MissionConditionUsingAutoOrganization    MissionConditionType = 113
 	MissionConditionHomeWallpaperChange      MissionConditionType = 120
 	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121

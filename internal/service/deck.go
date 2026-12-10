@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
@@ -258,15 +259,25 @@ func (s *DeckService) saveDecks(u *userdata.User, in []dto.StageDeck) ([]userdat
 		return nil, err
 	}
 	var out []userdata.StageDeck
+	aceSet := false
 	for _, d := range in {
 		saved, err := s.applyDeck(decks, owned, d, now)
 		if err != nil {
 			return nil, err
 		}
+		if saved.AceCard != "" {
+			i := slices.IndexFunc(decks, func(old userdata.StageDeck) bool { return old.ID == saved.ID })
+			aceSet = aceSet || i < 0 || decks[i].AceCard != saved.AceCard
+		}
 		out = append(out, saved)
 	}
 	if err := s.users.SaveStageDecks(u.ID, out); err != nil {
 		return nil, err
+	}
+	if aceSet {
+		if err := countMission(s.store, s.users, u, enums.MissionConditionAceCardPreference); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

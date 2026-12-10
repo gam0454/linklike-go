@@ -222,6 +222,10 @@ func (s *CardService) CheckLimitBreak(u *userdata.User, req *dto.CardIDRequest) 
 	if err != nil {
 		return dto.CheckLimitBreakResponse{}, err
 	}
+	// Opening the limit break (解放) screen counts for its beginner mission.
+	if err := countMission(s.store, s.users, u, enums.MissionConditionMemberReleaseScreen); err != nil {
+		return dto.CheckLimitBreakResponse{}, err
+	}
 	return dto.CheckLimitBreakResponse{
 		IsPossible:                g.payable > 0,
 		CurrentLimitBreakTimes:    int64(owned.LimitBreakTimes),

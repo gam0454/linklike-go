@@ -706,7 +706,24 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	if err != nil {
 		return dto.SetFinishResponse{}, err
 	}
+	if cleared {
+		if err := s.countClear(u, st, 1); err != nil {
+			return dto.SetFinishResponse{}, err
+		}
+	}
 	return dto.SetFinishResponse{QuestLiveType: int64(live.QuestType), QuestResult: cleared, AppliedCampaignTypes: s.appliedCampaigns(st, cleared, time.Now())}, nil
+}
+
+// countClear counts n clears of st on the standard and daily live clear
+// missions.
+func (s *QuestService) countClear(u *userdata.User, st *questStage, n int64) error {
+	switch st.Type {
+	case questTypeStandard:
+		return addMissionProgress(s.store, s.users, u, enums.MissionConditionStandardLiveClear, n)
+	case questTypeDaily:
+		return addMissionProgress(s.store, s.users, u, enums.MissionConditionDailyLiveClear, n)
+	}
+	return nil
 }
 
 // appliedCampaigns is the campaigns (the client's CampaignType) a clear of
@@ -911,6 +928,9 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 	rec.QuestType, rec.StageID = st.Type, st.ID
 	rec.PlayCount += int(req.SkipCount)
 	if err := s.users.FinishQuest(u.ID, nil, rec, cost, g); err != nil {
+		return dto.SkipQuestResponse{}, err
+	}
+	if err := s.countClear(u, st, req.SkipCount); err != nil {
 		return dto.SkipQuestResponse{}, err
 	}
 	return out, nil

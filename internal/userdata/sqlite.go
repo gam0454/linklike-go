@@ -1437,30 +1437,44 @@ func (s *SQLiteStore) MissionBanners(userID int64) (map[int]bool, error) {
 	return out, rows.Err()
 }
 
-func (s *SQLiteStore) ReceiveMission(userID int64, missionID int, items []Item) error {
+func (s *SQLiteStore) ReceiveMissions(userID int64, missionIDs []int, g *Grant) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE user_missions SET received = 1 WHERE user_id = ? AND mission_id = ? AND received = 0`, userID, missionID)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("mission %d: no reward to take: %w", missionID, ErrNotEnough)
-	}
-	for i := range items {
-		if err := addItem(tx, userID, &items[i]); err != nil {
+	for _, id := range missionIDs {
+		res, err := tx.Exec(`UPDATE user_missions SET received = 1 WHERE user_id = ? AND mission_id = ? AND received = 0`, userID, id)
+		if err != nil {
 			return err
 		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("mission %d: no reward to take: %w", id, ErrNotEnough)
+		}
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) ReceiveMissionBanner(userID int64, missionType int) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO user_mission_banners (user_id, mission_type) VALUES (?, ?)`, userID, missionType)
-	return err
+func (s *SQLiteStore) ReceiveMissionBanner(userID int64, missionType int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO user_mission_banners (user_id, mission_type) VALUES (?, ?)`, userID, missionType)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("mission banner %d: received already: %w", missionType, ErrNotEnough)
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) ChapterPoints(userID int64, chapterID int) (map[int]int64, error) {

@@ -174,6 +174,9 @@ func (s *CardService) StyleLevelUp(u *userdata.User, req *dto.StyleLevelUpReques
 	if err := addMissionProgress(s.store, s.users, u, enums.MissionConditionTotalStyleLevel, to-int64(cur)); err != nil {
 		return dto.StyleLevelUpResponse{}, err
 	}
+	if err := raiseMissionProgress(s.store, s.users, u, enums.MissionConditionMaxStyleLevel, to); err != nil {
+		return dto.StyleLevelUpResponse{}, err
+	}
 	return dto.StyleLevelUpResponse{Result: true}, nil
 }
 

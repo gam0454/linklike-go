@@ -688,8 +688,9 @@ type Store interface {
 	// beginner mission banner reward the user has received.
 	MissionBanners(userID int64) (map[int]bool, error)
 	// ReceiveMissionBanner records the banner reward of missionType as
-	// received; receiving it again is not an error.
-	ReceiveMissionBanner(userID int64, missionType int) error
+	// received and grants g, in one transaction; ErrNotEnough if it was
+	// received already.
+	ReceiveMissionBanner(userID int64, missionType int, g *Grant) error
 
 	// ChapterPoints returns the user's chapter points in chapterID by
 	// mission category id; categories without points are absent.
@@ -721,10 +722,10 @@ type Store interface {
 	// ErrNotFound if the present can no longer be received.
 	ReceivePresent(userID int64, id string, at time.Time, items []Item, jewelFree int64) error
 
-	// ReceiveMission marks the user's reward of missionID as taken and
-	// grants items (as AddItem), in one transaction. ErrNotEnough if it was
-	// already taken or the user has no progress on it.
-	ReceiveMission(userID int64, missionID int, items []Item) error
+	// ReceiveMissions marks the user's rewards of missionIDs as taken and
+	// grants g, in one transaction. ErrNotEnough (and nothing changed) if
+	// one was already taken or the user has no progress on it.
+	ReceiveMissions(userID int64, missionIDs []int, g *Grant) error
 	// AddMissionProgress adds delta to the user's progress on missionID in
 	// period. Progress saved for another period is replaced (achieved_num
 	// becomes delta, the reward is no longer taken).

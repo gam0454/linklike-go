@@ -77,7 +77,7 @@ func TestBeginnerList(t *testing.T) {
 	if _, err := db.Exec(`INSERT INTO user_missions (user_id, mission_id, achieved_num, received) VALUES (1, 900101, 1, 1), (1, 900102, 5, 0), (1, 900203, 2, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	if err := users.ReceiveMissionBanner(u.ID, 91); err != nil {
+	if err := users.ReceiveMissionBanner(u.ID, 91, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -387,5 +387,120 @@ func TestMissionRewardsToPresentBox(t *testing.T) {
 	}
 	if m, _ := users.Missions(u.ID); m[10010001].AchievedNum != 2 || !m[10010001].Received || m[10010001].Period == "old" {
 		t.Fatalf("daily progress = %+v", m[10010001])
+	}
+}
+
+func TestBeginnerRewards(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.db")
+	users, err := userdata.OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &gamedata.Store{Missions: gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()}
+	store.Items = gamedata.NewOrderedMap[int, *gamedata.ItemsRecord]()
+	store.Items.Put(2003072, &gamedata.ItemsRecord{ID: 2003072})
+	store.Missions.Put(900101, &gamedata.MissionsRecord{ID: 900101, MissionType: 91, MissionConditionNum: 1, SortOrder: 1})
+	store.Missions.Put(900102, &gamedata.MissionsRecord{ID: 900102, MissionType: 91, MissionConditionNum: 1, SortOrder: 2})
+	store.Missions.Put(900103, &gamedata.MissionsRecord{ID: 900103, MissionType: 91, MissionConditionNum: 2, SortOrder: 3})
+	store.MissionRewards = map[int][]gamedata.MissionRewardsRecord{
+		900101: {{MissionsID: 900101, RewardCategory: int(enums.MissionRewardTypeItems), RewardType: 3, ItemsID: freeSiscaItemID, RewardNum: 100}},
+		900102: {{MissionsID: 900102, RewardCategory: int(enums.MissionRewardTypeItems), RewardType: 1, ItemsID: 2003072, RewardNum: 25}},
+		900103: {{MissionsID: 900103, RewardCategory: int(enums.MissionRewardTypeItems), RewardType: 3, ItemsID: freeSiscaItemID, RewardNum: 100}},
+	}
+	store.BeginnerBannerRewards = map[int][]gamedata.BeginnerMissionBannerRewardsRecord{91: {{ID: 1001, MissionType: 91, ItemType: 3, ItemID: freeSiscaItemID, Num: 1000}}}
+	s := NewMissionService(store, users)
+	for _, id := range []int{900101, 900102, 900103} {
+		if err := users.AddMissionProgress(u.ID, id, 1, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	jewel := func() int64 {
+		t.Helper()
+		after, err := users.UserByPlayerID(u.PlayerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return after.JewelFree
+	}
+
+	if _, err := s.SetBeginnerReward(u, &dto.BeginnerMissionSetRewardRequest{MissionID: 900103}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("not achieved: %v", err)
+	}
+	if _, err := s.SetBeginnerReward(u, &dto.BeginnerMissionSetRewardRequest{MissionID: 900101}); err != nil {
+		t.Fatal(err)
+	}
+	if j := jewel(); j != 100 {
+		t.Fatalf("SIsCa = %d, want 100", j)
+	}
+	all, err := s.SetBeginnerRewardAll(u, &dto.BeginnerMissionSetRewardAllRequest{MissionType: 91})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all.MissionIDList) != 1 || all.MissionIDList[0] != 900102 {
+		t.Fatalf("all = %+v", all)
+	}
+	if n, _ := itemCount(users, u, 2003072); n != 25 {
+		t.Fatalf("item = %d, want 25", n)
+	}
+	if _, err := s.SetBeginnerBannerReward(u, &dto.BeginnerMissionSetBannerRewardRequest{MissionType: 91}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("tab not done: %v", err)
+	}
+	if err := users.AddMissionProgress(u.ID, 900103, 1, ""); err != nil {
+		t.Fatal(err)
+	}
+	if all, err = s.SetBeginnerRewardAll(u, &dto.BeginnerMissionSetRewardAllRequest{MissionType: 91}); err != nil || len(all.MissionIDList) != 1 {
+		t.Fatalf("all = %+v, %v", all, err)
+	}
+	if _, err := s.SetBeginnerBannerReward(u, &dto.BeginnerMissionSetBannerRewardRequest{MissionType: 91}); err != nil {
+		t.Fatal(err)
+	}
+	if j := jewel(); j != 1200 {
+		t.Fatalf("SIsCa = %d, want 1200", j)
+	}
+	if _, err := s.SetBeginnerBannerReward(u, &dto.BeginnerMissionSetBannerRewardRequest{MissionType: 91}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("banner twice: %v", err)
+	}
+	list, err := s.GetBeginnerList(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := list.MissionCategoryList[0]; !c.IsReceived || c.MissionList[2].Status != enums.BeginnerMissionStatusCompleted {
+		t.Fatalf("list = %+v", c)
+	}
+}
+
+func TestMissionProgressDetailAndRaise(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "PLAYER_A", DeviceSpecificID: "dev-a"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &gamedata.Store{Missions: gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()}
+	store.Missions.Put(900101, &gamedata.MissionsRecord{ID: 900101, MissionType: 91, MissionConditionType: 70, MissionConditionDetail: 10300101, MissionConditionNum: 1})
+	store.Missions.Put(900102, &gamedata.MissionsRecord{ID: 900102, MissionType: 91, MissionConditionType: 70, MissionConditionDetail: 10300102, MissionConditionNum: 1})
+	store.Missions.Put(900210, &gamedata.MissionsRecord{ID: 900210, MissionType: 92, MissionConditionType: 31, MissionConditionNum: 10})
+	if err := addMissionProgressOf(store, users, u, enums.MissionConditionWatchStoryPart, 10300102, 1); err != nil {
+		t.Fatal(err)
+	}
+	for _, lv := range []int64{6, 4, 12} {
+		if err := raiseMissionProgress(store, users, u, enums.MissionConditionMaxStyleLevel, lv); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p, err := users.Missions(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p[900101].AchievedNum != 0 || p[900102].AchievedNum != 1 || p[900210].AchievedNum != 12 {
+		t.Fatalf("progress = %+v", p)
 	}
 }

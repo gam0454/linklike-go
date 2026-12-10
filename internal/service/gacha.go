@@ -446,6 +446,9 @@ func (s *GachaService) SetSelectTicketExchange(u *userdata.User, req *dto.GachaS
 	if err != nil {
 		return dto.GachaReceiptResponse{}, err
 	}
+	if err := countMission(s.store, s.users, u, enums.MissionConditionSelectTicketCount); err != nil {
+		return dto.GachaReceiptResponse{}, err
+	}
 	return dto.GachaReceiptResponse{ReceiptItems: []dto.GachaReceiptItem{item}}, nil
 }
 

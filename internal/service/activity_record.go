@@ -4,12 +4,16 @@ import (
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/userdata"
 )
 
-type ActivityRecordService struct{ store *gamedata.Store }
+type ActivityRecordService struct {
+	store *gamedata.Store
+	users userdata.Store
+}
 
-func NewActivityRecordService(store *gamedata.Store) *ActivityRecordService {
-	return &ActivityRecordService{store: store}
+func NewActivityRecordService(store *gamedata.Store, users userdata.Store) *ActivityRecordService {
+	return &ActivityRecordService{store: store, users: users}
 }
 
 func (s *ActivityRecordService) GetTop() (dto.GetTopResponse, error) {
@@ -18,7 +22,16 @@ func (s *ActivityRecordService) GetTop() (dto.GetTopResponse, error) {
 	}, nil
 }
 
-func (s *ActivityRecordService) PlayAdvData(req *dto.PlayAdvDataRequest) (dto.PlayAdvDataResponse, error) {
+// PlayAdvData notes that u (if known) watched story adv_data_id: it counts
+// for the story missions on it.
+func (s *ActivityRecordService) PlayAdvData(u *userdata.User, req *dto.PlayAdvDataRequest) (dto.PlayAdvDataResponse, error) {
+	if u != nil {
+		if _, ok := s.store.AdvDatas.Get(req.AdvDataID); ok {
+			if err := addMissionProgressOf(s.store, s.users, u, enums.MissionConditionWatchStoryPart, req.AdvDataID, 1); err != nil {
+				return dto.PlayAdvDataResponse{}, err
+			}
+		}
+	}
 	return dto.PlayAdvDataResponse{WatchRewardList: []dto.WatchReward{}}, nil
 }
 

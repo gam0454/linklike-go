@@ -3,7 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
-	"log"
+	"slices"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -249,30 +249,48 @@ func (s *MissionService) receive(u *userdata.User, m *gamedata.MissionsRecord) (
 	if err != nil {
 		return nil, err
 	}
-	if p := progress[m.ID]; p.Received || p.AchievedNum < m.MissionConditionNum {
+	if !missionReceivable(progress[m.ID], m) {
+		p := progress[m.ID]
 		return nil, fmt.Errorf("mission %d: progress %d/%d, received %v: %w", m.ID, p.AchievedNum, m.MissionConditionNum, p.Received, ErrBadRequest)
 	}
+	g := &userdata.Grant{}
+	rewards := s.missionGrant(g, m)
+	if err := s.receiveMissions(u, []int{m.ID}, g); err != nil {
+		return nil, err
+	}
+	return rewards, nil
+}
+
+// missionReceivable tells whether the reward of m can be taken with
+// progress p: achieved and not taken.
+func missionReceivable(p userdata.Mission, m *gamedata.MissionsRecord) bool {
+	return !p.Received && p.AchievedNum >= m.MissionConditionNum
+}
+
+// missionGrant adds the item rewards of mission m (missionrewards.tsv) to
+// g and lists them as the client gets them.
+func (s *MissionService) missionGrant(g *userdata.Grant, m *gamedata.MissionsRecord) []dto.RhythmGameReward {
 	rewards := []dto.RhythmGameReward{}
-	var items []userdata.Item
 	for _, r := range s.store.MissionRewards[m.ID] {
 		if r.RewardCategory != int(enums.MissionRewardTypeItems) {
 			continue
 		}
-		if _, ok := s.store.Items.Get(r.ItemsID); !ok {
-			log.Printf("mission %d: reward item %d is not in items.tsv; not granted", m.ID, r.ItemsID)
-			continue
+		items, jewel := len(g.Items), g.JewelFree
+		addReward(s.store, g, r.RewardType, r.ItemsID, int(r.RewardNum), fmt.Sprintf("mission %d", m.ID))
+		if len(g.Items) > items || g.JewelFree > jewel {
+			rewards = append(rewards, dto.RhythmGameReward{RewardType: enums.ItemType(r.RewardType), RewardItemID: r.ItemsID, RewardNum: int(r.RewardNum)})
 		}
-		rewards = append(rewards, dto.RhythmGameReward{RewardType: enums.ItemType(r.RewardType), RewardItemID: r.ItemsID, RewardNum: int(r.RewardNum)})
-		items = append(items, userdata.Item{ID: util.NewUUID(), ItemID: r.ItemsID, Num: int(r.RewardNum)})
 	}
-	err = s.users.ReceiveMission(u.ID, m.ID, items)
+	return rewards
+}
+
+// receiveMissions marks the rewards of ids taken and grants g.
+func (s *MissionService) receiveMissions(u *userdata.User, ids []int, g *userdata.Grant) error {
+	err := s.users.ReceiveMissions(u.ID, ids, g)
 	if errors.Is(err, userdata.ErrNotEnough) {
-		return nil, fmt.Errorf("%v: %w", err, ErrBadRequest)
+		return fmt.Errorf("%v: %w", err, ErrBadRequest)
 	}
-	if err != nil {
-		return nil, err
-	}
-	return rewards, nil
+	return err
 }
 
 // beginnerMissionTypes are the beginner mission tabs, in display order.
@@ -315,6 +333,77 @@ func (s *MissionService) GetBeginnerList(u *userdata.User) (dto.BeginnerMissionG
 	return dto.BeginnerMissionGetListResponse{MissionCategoryList: out}, nil
 }
 
+func isBeginnerMissionType(t enums.MissionType) bool {
+	return slices.Contains(beginnerMissionTypes, t)
+}
+
+// SetBeginnerReward takes the reward of an achieved beginner mission: its
+// items are granted at once (not as presents). The response has no body.
+func (s *MissionService) SetBeginnerReward(u *userdata.User, req *dto.BeginnerMissionSetRewardRequest) (*dto.Empty, error) {
+	m, ok := s.store.Missions.Get(req.MissionID)
+	if !ok || !isBeginnerMissionType(enums.MissionType(m.MissionType)) {
+		return nil, fmt.Errorf("mission %d is not a beginner mission: %w", req.MissionID, ErrBadRequest)
+	}
+	if _, err := s.receive(u, m); err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+// SetBeginnerRewardAll takes the rewards of every achieved beginner
+// mission of tab mission_type not taken yet, in sort order, listing them.
+func (s *MissionService) SetBeginnerRewardAll(u *userdata.User, req *dto.BeginnerMissionSetRewardAllRequest) (dto.BeginnerMissionSetRewardAllResponse, error) {
+	if !isBeginnerMissionType(req.MissionType) {
+		return dto.BeginnerMissionSetRewardAllResponse{}, fmt.Errorf("mission type %d is not a beginner mission tab: %w", req.MissionType, ErrBadRequest)
+	}
+	progress, err := s.users.Missions(u.ID)
+	if err != nil {
+		return dto.BeginnerMissionSetRewardAllResponse{}, err
+	}
+	out := dto.BeginnerMissionSetRewardAllResponse{MissionIDList: []int{}}
+	g := &userdata.Grant{}
+	for _, m := range s.store.MissionsOfType(int(req.MissionType)) {
+		if missionReceivable(progress[m.ID], m) {
+			out.MissionIDList = append(out.MissionIDList, m.ID)
+			s.missionGrant(g, m)
+		}
+	}
+	if len(out.MissionIDList) == 0 {
+		return out, nil
+	}
+	if err := s.receiveMissions(u, out.MissionIDList, g); err != nil {
+		return dto.BeginnerMissionSetRewardAllResponse{}, err
+	}
+	return out, nil
+}
+
+// SetBeginnerBannerReward takes the banner reward of beginner mission tab
+// mission_type (beginnermissionbannerrewards.tsv) once every mission of
+// the tab was taken. The response has no body.
+func (s *MissionService) SetBeginnerBannerReward(u *userdata.User, req *dto.BeginnerMissionSetBannerRewardRequest) (*dto.Empty, error) {
+	if !isBeginnerMissionType(req.MissionType) {
+		return nil, fmt.Errorf("mission type %d is not a beginner mission tab: %w", req.MissionType, ErrBadRequest)
+	}
+	progress, err := s.users.Missions(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range s.store.MissionsOfType(int(req.MissionType)) {
+		if !progress[m.ID].Received {
+			return nil, fmt.Errorf("beginner mission %d of tab %d not taken yet: %w", m.ID, req.MissionType, ErrBadRequest)
+		}
+	}
+	g := &userdata.Grant{}
+	for _, r := range s.store.BeginnerBannerRewards[int(req.MissionType)] {
+		addReward(s.store, g, r.ItemType, r.ItemID, r.Num, fmt.Sprintf("beginner mission banner %d", r.ID))
+	}
+	err = s.users.ReceiveMissionBanner(u.ID, int(req.MissionType), g)
+	if errors.Is(err, userdata.ErrNotEnough) {
+		return nil, fmt.Errorf("%v: %w", err, ErrBadRequest)
+	}
+	return nil, err
+}
+
 // countMission adds one to u's progress on every mission with condition
 // cond. Missions already reached stay as they are.
 func countMission(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType) error {
@@ -326,6 +415,33 @@ func countMission(store *gamedata.Store, users userdata.Store, u *userdata.User,
 // progress of an earlier period starts over). Missions already reached stay
 // as they are. Rewards of the missions this achieves go to the present box.
 func addMissionProgress(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType, delta int64) error {
+	return updateMissionProgress(store, users, u, cond, func(m *gamedata.MissionsRecord, cur int64) int64 { return delta })
+}
+
+// addMissionProgressOf is addMissionProgress on the missions with
+// condition cond whose mission_condition_detail is detail (or 0, any).
+func addMissionProgressOf(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType, detail int, delta int64) error {
+	return updateMissionProgress(store, users, u, cond, func(m *gamedata.MissionsRecord, cur int64) int64 {
+		if m.MissionConditionDetail != 0 && m.MissionConditionDetail != detail {
+			return 0
+		}
+		return delta
+	})
+}
+
+// raiseMissionProgress raises u's progress on every mission with condition
+// cond to value (a highest value reached, such as a card's style level).
+func raiseMissionProgress(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType, value int64) error {
+	return updateMissionProgress(store, users, u, cond, func(m *gamedata.MissionsRecord, cur int64) int64 { return max(value-cur, 0) })
+}
+
+// updateMissionProgress adds delta(mission, its current progress) to u's
+// progress on every unreached mission with condition cond, as
+// addMissionProgress does.
+func updateMissionProgress(store *gamedata.Store, users userdata.Store, u *userdata.User, cond enums.MissionConditionType, delta func(*gamedata.MissionsRecord, int64) int64) error {
+	if store.Missions == nil {
+		return nil // no mission data loaded
+	}
 	progress, err := users.Missions(u.ID)
 	if err != nil {
 		return err
@@ -337,10 +453,15 @@ func addMissionProgress(store *gamedata.Store, users userdata.Store, u *userdata
 			continue
 		}
 		period := missionPeriod(enums.MissionType(m.MissionType), now)
-		if currentProgress(progress, m.ID, period).AchievedNum >= m.MissionConditionNum {
+		cur := currentProgress(progress, m.ID, period).AchievedNum
+		if cur >= m.MissionConditionNum {
 			continue
 		}
-		if err := users.AddMissionProgress(u.ID, m.ID, delta, period); err != nil {
+		d := delta(m, cur)
+		if d <= 0 {
+			continue
+		}
+		if err := users.AddMissionProgress(u.ID, m.ID, d, period); err != nil {
 			return err
 		}
 		changed = true

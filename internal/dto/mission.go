@@ -88,3 +88,19 @@ type MissionGetListResponse struct {
 	MissionList       []MissionGroupInfo `json:"mission_list"`
 	CommonMissionInfo CommonMission      `json:"common_mission_info"`
 }
+
+type BeginnerMissionSetRewardRequest struct {
+	MissionID int `json:"mission_id"`
+}
+
+type BeginnerMissionSetRewardAllRequest struct {
+	MissionType enums.MissionType `json:"mission_type"`
+}
+
+type BeginnerMissionSetRewardAllResponse struct {
+	MissionIDList []int `json:"mission_id_list"`
+}
+
+type BeginnerMissionSetBannerRewardRequest struct {
+	MissionType enums.MissionType `json:"mission_type"`
+}

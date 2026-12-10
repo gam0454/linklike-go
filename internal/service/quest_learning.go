@@ -234,6 +234,9 @@ func (s *QuestService) SetLearningMusic(u *userdata.User, req *dto.MusicLearning
 	if err != nil {
 		return dto.MusicLearningSetMusicResponse{}, err
 	}
+	if err := countMission(s.store, s.users, u, enums.MissionConditionMusicReleaseCount); err != nil {
+		return dto.MusicLearningSetMusicResponse{}, err
+	}
 	ls, err := s.learningState(u)
 	if err != nil {
 		return dto.MusicLearningSetMusicResponse{}, err
