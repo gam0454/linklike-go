@@ -54,14 +54,16 @@ func (s *RhythmGameService) playPoints(u *userdata.User, live *userdata.Live, no
 
 // rhythmGameCoefficients is a live's reward coefficients: drops (the
 // client's reward coefficient) and mastery experience (consumed points).
-// A grand prix live has no drops and its mastery is not multiplied.
+// A live that spent no play points still drops (coefficient 1) but earns
+// no mastery (楽曲習熟度 only when play points are spent). A grand prix
+// live has no drops and its mastery is not multiplied.
 func rhythmGameCoefficients(live *userdata.Live) (drop, mastery int) {
 	if live.GrandPrixSeriesID != 0 {
 		return 0, 1
 	}
 	points := live.StaminaMagnification * rhythmGamePointsPerRate
 	if points <= 0 {
-		return 1, 1
+		return 1, 0
 	}
 	return points / rhythmGameRewardDivider, points
 }
@@ -102,8 +104,10 @@ func campaignRate(rates map[enums.CampaignType]int, t enums.CampaignType) int {
 // slot of the chart's drop series drops with its odds, giving one of its
 // rewards by weight (an auto play cannot get the AFK restricted ones). Each
 // reward's number is multiplied by coefficient and the campaign of its kind
-// (スタイルPt. for the style point item, item count otherwise).
-func (s *RhythmGameService) rollDrops(chart *gamedata.MusicScoresRecord, difficulty int, auto bool, coefficient int, rates map[enums.CampaignType]int, now time.Time) ([]dto.RhythmGameReward, []userdata.Item) {
+// (スタイルPt. for the style point item, item count otherwise). Without
+// stylePoints a drawn style point reward is not given (スタイルPt. only
+// for spent play points or a clear).
+func (s *RhythmGameService) rollDrops(chart *gamedata.MusicScoresRecord, difficulty int, auto, stylePoints bool, coefficient int, rates map[enums.CampaignType]int, now time.Time) ([]dto.RhythmGameReward, []userdata.Item) {
 	rewards := []dto.RhythmGameReward{}
 	var items []userdata.Item
 	if coefficient <= 0 {
@@ -140,6 +144,9 @@ func (s *RhythmGameService) rollDrops(chart *gamedata.MusicScoresRecord, difficu
 		}
 		campaign := enums.CampaignTypeItemDropNumMultiply
 		if d.RewardItemID == stylePointItemID {
+			if !stylePoints {
+				continue
+			}
 			campaign = enums.CampaignTypeStylePointAdd
 		}
 		num := d.RewardNum * coefficient * campaignRate(rates, campaign) / rhythmGameCampaignDenom

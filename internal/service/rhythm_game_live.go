@@ -27,10 +27,12 @@ const (
 //
 //   - clear: remain_mental > 0 (absent counts as cleared); full combo if no
 //     note is Miss or Bad, all perfect if every note is Perfect or better;
-//   - mastery: every play (cleared or not) earns the difficulty's
-//     gain_music_exp (musicscores.tsv) times the consumed play points and
-//     the マスタリー習得度 campaign; the level follows musiclevels.tsv;
+//   - mastery: every play (cleared or not) that spent play points earns
+//     the difficulty's gain_music_exp (musicscores.tsv) times the consumed
+//     play points and the マスタリー習得度 campaign; the level follows
+//     musiclevels.tsv;
 //   - drops: the chart's drop series (musicdroprewards.tsv), see rollDrops;
+//     スタイルPt. only if play points were spent or the live was cleared;
 //   - best results: high score, technical score, max combo and clear lamp
 //     only go up; their C/B/A/S grades follow musicscorerewards.tsv, and each
 //     grade reached for the first time pays its reward (as items);
@@ -201,7 +203,7 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		classAfter = append(classAfter, c)
 	}
 
-	drops, dropItems := s.rollDrops(chart, live.Difficulty, req.EnableAuto, dropCoef, rates, now)
+	drops, dropItems := s.rollDrops(chart, live.Difficulty, req.EnableAuto, paid > 0 || cleared, dropCoef, rates, now)
 	items = append(items, dropItems...)
 
 	newState := *state

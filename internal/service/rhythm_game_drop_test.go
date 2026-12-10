@@ -55,17 +55,21 @@ func TestRhythmGameDropsMatchCapture(t *testing.T) {
 		return 0
 	}}
 	chart := &gamedata.MusicScoresRecord{NormalDropRewardSeriesID: 1}
-	rewards, items := s.rollDrops(chart, 1, false, drop, rates, now)
+	rewards, items := s.rollDrops(chart, 1, false, true, drop, rates, now)
 	want := []dto.RhythmGameReward{{RewardType: 1, RewardItemID: 3006111, RewardNum: 60}, {RewardType: 1, RewardItemID: 3006001, RewardNum: 30}, {RewardType: 3, RewardItemID: stylePointItemID, RewardNum: 6000}}
 	if !slices.Equal(rewards, want) || len(items) != 3 || items[2].Num != 6000 {
 		t.Errorf("drops = %+v (items %+v), want %+v", rewards, items, want)
 	}
 	// An auto play cannot get the AFK restricted drops.
-	if rewards, _ := s.rollDrops(chart, 1, true, drop, rates, now); len(rewards) != 1 {
+	if rewards, _ := s.rollDrops(chart, 1, true, true, drop, rates, now); len(rewards) != 1 {
 		t.Errorf("auto drops = %+v, want only the unrestricted one", rewards)
 	}
-	// No points consumed: coefficient 1; a grand prix live has no drops.
-	if d, m := rhythmGameCoefficients(&userdata.Live{}); d != 1 || m != 1 {
+	// No play points spent and not cleared: no スタイルPt.
+	if rewards, _ := s.rollDrops(chart, 1, false, false, drop, rates, now); len(rewards) != 2 || slices.ContainsFunc(rewards, func(r dto.RhythmGameReward) bool { return r.RewardItemID == stylePointItemID }) {
+		t.Errorf("drops without style points = %+v", rewards)
+	}
+	// No points consumed: drops ×1 but no mastery; a grand prix live has no drops.
+	if d, m := rhythmGameCoefficients(&userdata.Live{}); d != 1 || m != 0 {
 		t.Errorf("rate 0 coefficients = %d/%d", d, m)
 	}
 	if d, _ := rhythmGameCoefficients(&userdata.Live{StaminaMagnification: 1, GrandPrixSeriesID: 5}); d != 0 {
