@@ -123,6 +123,9 @@ func TestPetalExchange(t *testing.T) {
 	if _, err := s.PetalSetPurchase(u, &dto.PetalExchangeSetPurchaseRequest{CardSeriesID: 3, Num: 1}); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("card not owned: %v", err)
 	}
+	if _, err := s.PetalSetPurchase(u, &dto.PetalExchangeSetPurchaseRequest{CardSeriesID: 2, Num: 1}); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("fully limit broken card: %v", err)
+	}
 	list, err = s.PetalGetList(u)
 	if err != nil {
 		t.Fatal(err)

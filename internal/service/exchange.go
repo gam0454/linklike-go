@@ -197,7 +197,8 @@ func (s *ExchangeService) PetalGetList(u *userdata.User) (dto.PetalExchangeGetLi
 
 // PetalSetPurchase buys num limit break materials of an owned card's
 // series with petal coins, each priced by the card's rarity and how many
-// the series had bought before it (petalexchangerates.tsv).
+// the series had bought before it (petalexchangerates.tsv). A card that
+// is already fully limit broken (♪5) cannot be bought for.
 func (s *ExchangeService) PetalSetPurchase(u *userdata.User, req *dto.PetalExchangeSetPurchaseRequest) (dto.PetalExchangeSetPurchaseResponse, error) {
 	if err := checkExchangeNum(req.Num); err != nil {
 		return dto.PetalExchangeSetPurchaseResponse{}, err
@@ -209,6 +210,9 @@ func (s *ExchangeService) PetalSetPurchase(u *userdata.User, req *dto.PetalExcha
 	c, ok := owned[req.CardSeriesID]
 	if !ok {
 		return dto.PetalExchangeSetPurchaseResponse{}, fmt.Errorf("card series %d is not owned: %w", req.CardSeriesID, ErrBadRequest)
+	}
+	if c.LimitBreakTimes >= cardMaxLimitBreakTimes {
+		return dto.PetalExchangeSetPurchaseResponse{}, fmt.Errorf("card series %d is fully limit broken: %w", req.CardSeriesID, ErrBadRequest)
 	}
 	m, ok := s.store.LimitBreakMaterials[req.CardSeriesID]
 	if !ok {
