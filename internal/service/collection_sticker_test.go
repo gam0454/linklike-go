@@ -2,7 +2,9 @@ package service
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
@@ -99,5 +101,48 @@ func TestLoginDaysCountOncePerGameDay(t *testing.T) {
 	}
 	if p := []int64{res.StickerInfoList[0].RequirementProgress, res.StickerInfoList[1].RequirementProgress}; p[0] != 3 || p[1] != 2 {
 		t.Fatalf("progress = %v, want [3 2] (capped at the requirement)", p)
+	}
+}
+
+func TestEarnedStickersAreGranted(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "ME", DeviceSpecificID: "d1", Name: "Me"},
+		Cards: []userdata.Card{{CardDatasID: 10213010, LimitBreakTimes: 4}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	open, closed := now.AddDate(-1, 0, 0), now.AddDate(1, 0, 0)
+	store := &gamedata.Store{Stickers: gamedata.NewOrderedMap[int, *gamedata.StickersRecord](), CardDatas: gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()}
+	store.CardDatas.Put(10213010, &gamedata.CardDatasRecord{ID: 10213010, CardSeriesID: 1021301})
+	for _, st := range []*gamedata.StickersRecord{
+		{ID: 1, RequirementType: stickerReqLoginCount, RequirementValue: 1, AvailableStartTime: open, AvailableEndTime: closed},                                                         // met
+		{ID: 2, RequirementType: stickerReqLoginCount, RequirementValue: 7, AvailableStartTime: open, AvailableEndTime: closed},                                                         // 1 of 7
+		{ID: 3, RequirementType: stickerReqLoginCount, RequirementValue: 1, AvailableStartTime: open, AvailableEndTime: open.AddDate(0, 1, 0)},                                          // period over
+		{ID: 4, RequirementType: stickerReqLimitBreak, RequirementDetail: "MAX_LIMIT_BREAK_STYLE_COUNT", RequirementValue: 1021301, AvailableStartTime: open, AvailableEndTime: closed}, // met
+		{ID: 5, RequirementType: stickerReqSerial, RequirementValue: 1, AvailableStartTime: open, AvailableEndTime: closed},                                                             // never by progress
+	} {
+		store.Stickers.Put(st.ID, st)
+	}
+	if err := countLoginDay(store, users, u, now); err != nil {
+		t.Fatal(err)
+	}
+	owned, err := users.Stickers(u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []int
+	for id := range owned {
+		got = append(got, id)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []int{1, 4}) {
+		t.Fatalf("stickers after login = %v, want [1 4]", got)
 	}
 }

@@ -28,8 +28,14 @@ func NewHomeService(profiles *ProfileService, loginBonus *LoginBonusService) *Ho
 func (s *HomeService) GetHome(u *userdata.User) (string, error) {
 	// A session can outlast the game day it logged in on: the home screen
 	// counts the new day too.
-	day, _ := gameDay(time.Now())
+	// It also gives the stickers earned since (missions, limit breaks,
+	// mastery).
+	now := time.Now()
+	day, _ := gameDay(now)
 	if _, err := s.profiles.users.AddLoginDay(u.ID, day); err != nil {
+		return "", err
+	}
+	if err := awardStickers(s.profiles.store, s.profiles.users, u, now); err != nil {
 		return "", err
 	}
 	fields, err := objectFields(homeTemplate)

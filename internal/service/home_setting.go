@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -31,6 +32,9 @@ func NewHomeSettingService(store *gamedata.Store, users userdata.Store, profiles
 // screen and profile: sticker ids, card ids (card_datas) and icon frames,
 // with the player's profile.
 func (s *HomeSettingService) GetCustomSetting(u *userdata.User) (dto.HomeGetCustomSettingResponse, error) {
+	if err := awardStickers(s.store, s.users, u, time.Now()); err != nil {
+		return dto.HomeGetCustomSettingResponse{}, err
+	}
 	stickers, err := s.users.Stickers(u.ID)
 	if err != nil {
 		return dto.HomeGetCustomSettingResponse{}, err

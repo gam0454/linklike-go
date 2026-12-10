@@ -368,6 +368,9 @@ func countLoginDay(store *gamedata.Store, users userdata.Store, u *userdata.User
 	if _, err := users.AddLoginDay(u.ID, day); err != nil {
 		return err
 	}
+	if err := awardStickers(store, users, u, now); err != nil {
+		return err
+	}
 	return countChapterLogin(store, users, u, now)
 }
 
