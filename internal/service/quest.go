@@ -191,7 +191,7 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 	if err != nil {
 		return dto.GetQuestTopResponse{}, err
 	}
-	return dto.GetQuestTopResponse{
+	out := dto.GetQuestTopResponse{
 		StandardLiveStatus:    liveStatusAvailable,
 		DailyLiveStatus:       liveStatusAvailable,
 		MusicLiveStatus:       liveStatusAvailable,
@@ -202,7 +202,8 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 		DreamLiveMemberSelect: dream,
 		GradeDetail:           grade,
 		OpenCampaignIDList:    []int{},
-	}, nil
+	}
+	return out, s.gpQuestTop(u, &out, now)
 }
 
 // GetQuestList is which kinds of stage are open.
@@ -376,6 +377,12 @@ func (s *QuestService) SetLiveSetting(u *userdata.User, req *dto.SetLiveSettingR
 			return dto.GetLiveInfoResponse{}, err
 		}
 	}
+	rehearsal := st.Type == questTypeGrandPrix && req.IsRehearsal
+	if st.Type == questTypeGrandPrix {
+		if err := s.gpCheckPlayable(u, st, rehearsal, now); err != nil {
+			return dto.GetLiveInfoResponse{}, err
+		}
+	}
 	if st.UseType == stageUseItem {
 		if n, err := itemCount(s.users, u, st.UseItem); err != nil {
 			return dto.GetLiveInfoResponse{}, err
@@ -401,6 +408,7 @@ func (s *QuestService) SetLiveSetting(u *userdata.User, req *dto.SetLiveSettingR
 		ID: questLiveID(st.Type, st.ID), QuestType: st.Type, StageID: st.ID, MusicID: music,
 		IsChallenge:        req.IsChallengeMode != nil && *req.IsChallengeMode,
 		FriendCardPlayerID: req.FriendCardPlayerID, FriendCardID: req.FriendCardID,
+		IsRehearsal: rehearsal,
 	}
 	switch {
 	case req.RentalDeckID != 0:
@@ -482,6 +490,11 @@ func (s *QuestService) liveInfo(u *userdata.User, live *userdata.QuestLive, now 
 		if g.run != nil {
 			out.GradeRetryCount = max(gradeRetryMax-g.run.Retries, 0)
 			out.GradeAddSkillList = g.run.Skills
+		}
+	}
+	if live.QuestType == questTypeGrandPrix {
+		if err := s.gpLiveInfo(u, live, &out, now); err != nil {
+			return dto.GetLiveInfoResponse{}, err
 		}
 	}
 	chars := make([]int, 0, len(fans))
@@ -584,6 +597,9 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	}
 	if live.QuestType == questTypeGrade {
 		return s.gradeFinish(u, live, love, req.PlayReport)
+	}
+	if live.QuestType == questTypeGrandPrix {
+		return s.gpFinish(u, live, love, req.PlayReport)
 	}
 	st, err := s.questStage(live.QuestType, live.StageID)
 	if err != nil {
@@ -733,6 +749,19 @@ func (s *QuestService) GetResult(u *userdata.User, req *dto.QuestLiveIDRequest) 
 			out.FirstClearFlag = d.FirstClearFlag
 		}
 		return out, nil
+	case questTypeGrandPrix:
+		var d dto.GrandPrixGetResultResponse
+		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+			return dto.QuestGetResultResponse{}, err
+		}
+		return dto.QuestGetResultResponse{
+			QuestLiveType: d.QuestLiveType, StageID: d.StageID, QuestResult: d.QuestResult, ResultLove: d.ResultLove,
+			BestLove: d.BestLove, BeforeBestLove: d.BeforeBestLove, AddStylePoint: d.AddStylePoint,
+			IsChallengeMode: d.IsChallengeMode, MusicID: d.MusicID, RewardList: d.RewardList, PlayReport: d.PlayReport,
+			MastaryLevelBefore: d.MastaryLevelBefore, MastaryLevelAfter: d.MastaryLevelAfter,
+			MastaryLevelTotalExperienceBefore: d.MastaryLevelTotalExperienceBefore,
+			FirstClearFlag:                    d.FirstClearFlag, FirstCompleteClearFlag: d.FirstCompleteClearFlag,
+		}, nil
 	case questTypeLearning:
 		var d dto.MusicLearningGetResultResponse
 		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
@@ -806,7 +835,7 @@ func (s *QuestService) SkipQuest(u *userdata.User, req *dto.SkipQuestRequest) (d
 	if err != nil {
 		return dto.SkipQuestResponse{}, err
 	}
-	if st.Type == questTypeDream || st.Type == questTypeGrade || (st.learning != nil && st.learning.SkipRestrictedType != learningSkipAllowed) {
+	if st.Type == questTypeDream || st.Type == questTypeGrade || st.Type == questTypeGrandPrix || (st.learning != nil && st.learning.SkipRestrictedType != learningSkipAllowed) {
 		return dto.SkipQuestResponse{}, fmt.Errorf("stage %d of quest type %d cannot be skipped: %w", st.ID, st.Type, ErrBadRequest)
 	}
 	rec := stages[st.ID]

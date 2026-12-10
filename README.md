@@ -18,3 +18,4 @@ go vet ./... && go test ./...
 - `-serverdata serverdata.db`: the server data SQLite file
 - `-userdata userdata.db` (or `USERDATA`): the user data SQLite file (created if missing)
 - `-dump=false` (or `DUMP_RESPONSE=0`): turns off the debug feature that dumps every response to `request.txt`
+- `-grand-prix 806101` (or `GRAND_PRIX`): holds a past Live Grand Prix (an id from `grandprix.tsv`) again. Its dates move by whole days so it started within the last day, and it keeps its original length. Every Live Grand Prix in the masterdata has already ended, so none opens without this option.

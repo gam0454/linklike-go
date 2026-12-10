@@ -273,6 +273,47 @@ type QuestLive struct {
 	Finished           bool
 	Result             string
 	PlayReport         string
+	IsRehearsal        bool // a grand prix rehearsal: no points, no play count
+}
+
+// GrandPrixQuestDay is a player's record of one school idol stage grand
+// prix stage series (A, B, C) on one game day: how many lives counted and
+// the best one. PlayerID and Name are the player's, for rankings.
+type GrandPrixQuestDay struct {
+	UserID         int64
+	PlayerID       string
+	Name           string
+	SeriesID       int
+	Day            string
+	PlayCount      int
+	BestPoint      int64
+	BestScore      int64
+	BestStageID    int
+	BestMusicID    int
+	BestPlayReport string
+	BestAt         time.Time
+}
+
+// GrandPrixQuestStage is a player's best stars on a grand prix stage and
+// the game day it was first cleared.
+type GrandPrixQuestStage struct {
+	StageID     int
+	ClearStatus int
+	ClearDay    string
+}
+
+// GrandPrixQuestPlay is a counted grand prix live: on stage StageID of
+// series SeriesID, on game day Day, with Stars and Point.
+type GrandPrixQuestPlay struct {
+	SeriesID   int
+	StageID    int
+	Day        string
+	Stars      int
+	Point      int64
+	Score      int64
+	MusicID    int
+	PlayReport string
+	At         time.Time
 }
 
 // StageDeck is a school idol stage deck of generation GenerationsID.
@@ -751,6 +792,24 @@ type Store interface {
 	// GrandPrixTotals returns every user's total points over the stages
 	// seriesIDs, by user id; users without points are absent.
 	GrandPrixTotals(seriesIDs []int) (map[int64]int64, error)
+
+	// GrandPrixQuestDays returns every player's daily records of the school
+	// idol stage grand prix series seriesIDs.
+	GrandPrixQuestDays(seriesIDs []int) ([]GrandPrixQuestDay, error)
+	// GrandPrixQuestStages returns the user's grand prix stage records by
+	// stage id.
+	GrandPrixQuestStages(userID int64) (map[int]GrandPrixQuestStage, error)
+	// FinishGrandPrixQuest ends the user's grand prix live as FinishQuest
+	// does, records play (nil for a rehearsal) on its day and stage and
+	// grants g.
+	FinishGrandPrixQuest(userID int64, live *QuestLive, play *GrandPrixQuestPlay, g *Grant) error
+	// GrandPrixRewarded tells whether the user got grand prix gpID's
+	// ranking rewards.
+	GrandPrixRewarded(userID int64, gpID int) (bool, error)
+	// GrantGrandPrixRewards marks grand prix gpID's ranking rewards given
+	// and puts presents in the user's present box; ErrNotEnough (and
+	// nothing changed) if they were given already.
+	GrantGrandPrixRewards(userID int64, gpID int, presents []Present) error
 
 	Close() error
 }

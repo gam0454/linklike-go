@@ -51,6 +51,14 @@ type Store struct {
 	GrandPrix             *OrderedMap[int, *GrandPrixRecord]
 	GrandPrixSeries       map[int][]GrandPrixRhythmGameSeriesRecord // by grand prix id, in order id order
 	GrandPrixPointBonuses map[int][]GrandPrixPointBonusesRecord     // by grand prix id
+	// The school idol stage grand prix.
+	GrandPrixQuestSeries       map[int][]GrandPrixQuestSeriesRecord // by grand prix id, in order id order
+	GrandPrixQuestStages       *OrderedMap[int, *GrandPrixQuestStagesRecord]
+	GrandPrixReleaseConditions map[int][]GrandPrixReleaseConditionRecord // by stage, in id order
+	GrandPrixRewards           map[int][]GrandPrixRewardsRecord          // by grand prix id, in id order
+	GrandPrixRewardDatas       map[int][]GrandPrixRewardDatasRecord      // by grand prix reward id, in id order
+	GrandPrixDailyPoints       []GrandPrixDailyPointsRecord              // in id order
+	PresentTexts               map[int]string
 
 	// Gacha.
 	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
@@ -694,7 +702,7 @@ func (s *Store) loadGrandPrix(dir string) error {
 		return err
 	}
 	s.SetGrandPrixSeries(series, bonuses)
-	return nil
+	return s.loadGrandPrixQuest(dir)
 }
 
 // SetGrandPrixSeries indexes the grand prix stages and point bonuses.

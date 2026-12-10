@@ -373,6 +373,34 @@ var migrations = []string{
 		value     INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (user_id, kind, record_id)
 	);`,
+	// 27: The school idol stage grand prix.
+	`ALTER TABLE user_quest_lives ADD COLUMN rehearsal INTEGER NOT NULL DEFAULT 0;
+	CREATE TABLE user_gp_quest_days (
+		user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		series_id        INTEGER NOT NULL,
+		day              TEXT    NOT NULL,
+		play_count       INTEGER NOT NULL DEFAULT 0,
+		best_point       INTEGER NOT NULL DEFAULT 0,
+		best_score       INTEGER NOT NULL DEFAULT 0,
+		best_stage_id    INTEGER NOT NULL DEFAULT 0,
+		best_music_id    INTEGER NOT NULL DEFAULT 0,
+		best_play_report TEXT    NOT NULL DEFAULT '',
+		best_at          INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, series_id, day)
+	);
+	CREATE TABLE user_gp_quest_stages (
+		user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		stage_id     INTEGER NOT NULL,
+		clear_status INTEGER NOT NULL DEFAULT 0,
+		clear_day    TEXT    NOT NULL DEFAULT '',
+		PRIMARY KEY (user_id, stage_id)
+	);
+	CREATE TABLE user_gp_rewards (
+		user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		grand_prix_id INTEGER NOT NULL,
+		received_at   INTEGER NOT NULL,
+		PRIMARY KEY (user_id, grand_prix_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2192,10 +2220,10 @@ func (s *SQLiteStore) QuestLive(userID int64) (*QuestLive, error) {
 	var l QuestLive
 	var started sql.NullInt64
 	err := s.db.QueryRow(`SELECT quest_live_id, quest_type, stage_id, music_id, is_challenge, deck_id, rental_deck_id,
-		friend_card_player_id, friend_card_id, started_at, finished, result, play_report
+		friend_card_player_id, friend_card_id, started_at, finished, result, play_report, rehearsal
 		FROM user_quest_lives WHERE user_id = ?`, userID).
 		Scan(&l.ID, &l.QuestType, &l.StageID, &l.MusicID, &l.IsChallenge, &l.DeckID, &l.RentalDeckID,
-			&l.FriendCardPlayerID, &l.FriendCardID, &started, &l.Finished, &l.Result, &l.PlayReport)
+			&l.FriendCardPlayerID, &l.FriendCardID, &started, &l.Finished, &l.Result, &l.PlayReport, &l.IsRehearsal)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -2208,10 +2236,10 @@ func (s *SQLiteStore) QuestLive(userID int64) (*QuestLive, error) {
 
 func (s *SQLiteStore) SetQuestLive(userID int64, l *QuestLive) error {
 	_, err := s.db.Exec(`INSERT OR REPLACE INTO user_quest_lives (user_id, quest_live_id, quest_type, stage_id, music_id,
-		is_challenge, deck_id, rental_deck_id, friend_card_player_id, friend_card_id, started_at, finished, result, play_report)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		is_challenge, deck_id, rental_deck_id, friend_card_player_id, friend_card_id, started_at, finished, result, play_report,
+		rehearsal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		userID, l.ID, l.QuestType, l.StageID, l.MusicID, l.IsChallenge, l.DeckID, l.RentalDeckID,
-		l.FriendCardPlayerID, l.FriendCardID, nullMS(l.StartedAt), l.Finished, l.Result, l.PlayReport)
+		l.FriendCardPlayerID, l.FriendCardID, nullMS(l.StartedAt), l.Finished, l.Result, l.PlayReport, l.IsRehearsal)
 	return err
 }
 
@@ -2483,6 +2511,128 @@ func (s *SQLiteStore) SaveGrade(userID int64, live *QuestLive, addPoint int64, r
 	}
 	if err := grant(tx, userID, g); err != nil {
 		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GrandPrixQuestDays(seriesIDs []int) ([]GrandPrixQuestDay, error) {
+	out := []GrandPrixQuestDay{}
+	if len(seriesIDs) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(seriesIDs))
+	for i, id := range seriesIDs {
+		args[i] = id
+	}
+	rows, err := s.db.Query(`SELECT d.user_id, u.player_id, u.name, d.series_id, d.day, d.play_count, d.best_point,
+		d.best_score, d.best_stage_id, d.best_music_id, d.best_play_report, d.best_at
+		FROM user_gp_quest_days d JOIN users u ON u.id = d.user_id
+		WHERE d.series_id IN (?`+strings.Repeat(", ?", len(seriesIDs)-1)+`) ORDER BY d.day, d.user_id, d.series_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d GrandPrixQuestDay
+		var at int64
+		if err := rows.Scan(&d.UserID, &d.PlayerID, &d.Name, &d.SeriesID, &d.Day, &d.PlayCount, &d.BestPoint,
+			&d.BestScore, &d.BestStageID, &d.BestMusicID, &d.BestPlayReport, &at); err != nil {
+			return nil, err
+		}
+		d.BestAt = fromMS(at)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GrandPrixQuestStages(userID int64) (map[int]GrandPrixQuestStage, error) {
+	rows, err := s.db.Query(`SELECT stage_id, clear_status, clear_day FROM user_gp_quest_stages WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]GrandPrixQuestStage{}
+	for rows.Next() {
+		var st GrandPrixQuestStage
+		if err := rows.Scan(&st.StageID, &st.ClearStatus, &st.ClearDay); err != nil {
+			return nil, err
+		}
+		out[st.StageID] = st
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) FinishGrandPrixQuest(userID int64, live *QuestLive, play *GrandPrixQuestPlay, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE user_quest_lives SET finished = 1, result = ?, play_report = ?
+		WHERE user_id = ? AND quest_live_id = ? AND finished = 0`, live.Result, live.PlayReport, userID, live.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if play != nil {
+		if _, err := tx.Exec(`INSERT INTO user_gp_quest_days (user_id, series_id, day, play_count) VALUES (?, ?, ?, 1)
+			ON CONFLICT (user_id, series_id, day) DO UPDATE SET play_count = play_count + 1`,
+			userID, play.SeriesID, play.Day); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE user_gp_quest_days SET best_point = ?, best_score = ?, best_stage_id = ?,
+			best_music_id = ?, best_play_report = ?, best_at = ?
+			WHERE user_id = ? AND series_id = ? AND day = ? AND best_point < ?`,
+			play.Point, play.Score, play.StageID, play.MusicID, play.PlayReport, ms(play.At),
+			userID, play.SeriesID, play.Day, play.Point); err != nil {
+			return err
+		}
+		if play.Stars > 0 {
+			if _, err := tx.Exec(`INSERT INTO user_gp_quest_stages (user_id, stage_id, clear_status, clear_day) VALUES (?, ?, ?, ?)
+				ON CONFLICT (user_id, stage_id) DO UPDATE SET clear_status = max(clear_status, excluded.clear_status),
+					clear_day = min(clear_day, excluded.clear_day)`,
+				userID, play.StageID, play.Stars, play.Day); err != nil {
+				return err
+			}
+		}
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GrandPrixRewarded(userID int64, gpID int) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM user_gp_rewards WHERE user_id = ? AND grand_prix_id = ?`, userID, gpID).Scan(&n)
+	return n > 0, err
+}
+
+func (s *SQLiteStore) GrantGrandPrixRewards(userID int64, gpID int, presents []Present) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	res, err := tx.Exec(`INSERT OR IGNORE INTO user_gp_rewards (user_id, grand_prix_id, received_at) VALUES (?, ?, ?)`,
+		userID, gpID, ms(now))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("grand prix %d rewards: %w", gpID, ErrNotEnough)
+	}
+	for i := range presents {
+		p := &presents[i]
+		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
+			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
