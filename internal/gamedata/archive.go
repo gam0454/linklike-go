@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -84,6 +85,16 @@ func nullStr(ns sql.NullString) *string {
 	return &s
 }
 
+// lfOnly turns the CRLF line breaks of s into LF: serverdata.db holds the
+// descriptions with CRLF, the official server sends LF.
+func lfOnly(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	v := strings.ReplaceAll(*s, "\r\n", "\n")
+	return &v
+}
+
 func queryRows(db *sql.DB, q string, fn func(*sql.Rows) error) error {
 	rows, err := db.Query(q)
 	if err != nil {
@@ -155,7 +166,7 @@ func loadArchives(dbPath string) (*ArchiveStore, error) {
 			LiveType:                            enums.LiveTypeFromInt(int(liveType)),
 			LiveID:                              nullStr(liveID),
 			Name:                                nullStr(name),
-			Description:                         nullStr(description),
+			Description:                         lfOnly(nullStr(description)),
 			LiveLocationID:                      int(liveLocationID),
 			TicketList:                          []dto.TicketInfo{},
 			TrailerStartTime:                    util.UnixToUTC(trailerStart),
