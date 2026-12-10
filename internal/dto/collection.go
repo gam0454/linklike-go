@@ -36,8 +36,9 @@ type StickerInfo struct {
 	VariantRequirementProgress int64               `json:"variant_requirement_progress"`
 	IsOwned                    bool                `json:"is_owned"`
 	IsAvailableVariant         bool                `json:"is_available_variant"`
-	// CreateTime is pre-formatted as yyyy-MM-dd'T'HH:mm:ss'Z' (UTC).
-	CreateTime string `json:"create_time"`
+	// CreateTime is pre-formatted as yyyy-MM-dd'T'HH:mm:ss'Z' (UTC); null
+	// for a sticker not owned.
+	CreateTime *string `json:"create_time"`
 }
 
 type GetStickerListResponse struct {

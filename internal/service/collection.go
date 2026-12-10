@@ -1,7 +1,10 @@
 package service
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -51,42 +54,118 @@ func (s *CollectionService) SetMusicPlay(u *userdata.User, req *dto.SetMusicPlay
 	return dto.SetMusicPlayResponse{Result: true}, nil
 }
 
-// GetStickerList lists the stickers u owns, in masterdata order.
+// Sticker requirement types (stickers.tsv requirement_type) whose progress
+// this server counts; the others (serial codes, present box only, skill
+// level-ups, login days) stay at 0 until owned.
+const (
+	stickerReqMissionCount = 3
+	stickerReqLimitBreak   = 5 // requirement_value is a card series
+	stickerReqMusicMastery = 7 // requirement_value is a music
+	stickerReqSerial       = 0 // requirement_value is a serial code
+)
+
+// GetStickerList lists every sticker shown before it is owned plus those
+// u owns, by priority then id like the official server, with u's progress
+// toward each.
 func (s *CollectionService) GetStickerList(u *userdata.User) (dto.GetStickerListResponse, error) {
 	owned, err := s.users.Stickers(u.ID)
 	if err != nil {
 		return dto.GetStickerListResponse{}, err
 	}
-	out := make([]dto.StickerInfo, 0, len(owned))
+	progress, err := s.stickerProgress(u)
+	if err != nil {
+		return dto.GetStickerListResponse{}, err
+	}
+	var list []*gamedata.StickersRecord
 	for _, st := range s.store.Stickers.Values() {
-		o, ok := owned[st.ID]
-		if !ok {
-			continue
+		if _, ok := owned[st.ID]; ok || st.IsVisibleOnlyPossess == 0 {
+			list = append(list, st)
 		}
-		out = append(out, dto.StickerInfo{
+	}
+	slices.SortStableFunc(list, func(a, b *gamedata.StickersRecord) int {
+		return cmp.Or(cmp.Compare(a.Priority, b.Priority), cmp.Compare(a.ID, b.ID))
+	})
+	out := make([]dto.StickerInfo, 0, len(list))
+	for _, st := range list {
+		o, isOwned := owned[st.ID]
+		num := int64(st.RequirementValue)
+		switch st.RequirementType {
+		case stickerReqSerial, stickerReqLimitBreak, stickerReqMusicMastery:
+			num = 1 // the value names what to reach, once
+		}
+		info := dto.StickerInfo{
 			StickersID: st.ID,
 			// CategoryType/CategoryName use the lenient fromInt(): unknown => null.
 			// The sticker master enum value is re-interpreted as the API CategoryName
 			// by value, exactly like the Java code did.
-			CategoryType:               enums.CategoryTypeFromInt(st.CategoryType),
-			CategoryName:               enums.CategoryNameFromInt(int(st.CategoryName)),
-			Name:                       st.Name,
-			Text:                       st.Text,
-			CharacterID:                st.CharactersID,
-			IsVariant:                  st.IsVariant,
-			SeasonID:                   st.SeasonID,
-			RequirementText:            st.RequirementText,
-			RequirementNum:             int64(st.RequirementValue),
-			RequirementProgress:        int64(st.RequirementValue), // owned => requirement met
-			VariantRequirementText:     "",
-			VariantRequirementNum:      0,
-			VariantRequirementProgress: 0,
-			IsOwned:                    true,
-			IsAvailableVariant:         false,
-			CreateTime:                 util.FormatUTC(o.CreatedAt),
-		})
+			CategoryType:        enums.CategoryTypeFromInt(st.CategoryType),
+			CategoryName:        enums.CategoryNameFromInt(int(st.CategoryName)),
+			Name:                st.Name,
+			Text:                st.Text,
+			CharacterID:         st.CharactersID,
+			IsVariant:           st.IsVariant,
+			SeasonID:            st.SeasonID,
+			RequirementText:     st.RequirementText,
+			RequirementNum:      num,
+			RequirementProgress: min(progress(st), num),
+			IsOwned:             isOwned,
+		}
+		if isOwned {
+			info.RequirementProgress = num // owned => requirement met
+			t := util.FormatUTC(o.CreatedAt)
+			info.CreateTime = &t
+		}
+		out = append(out, info)
 	}
 	return dto.GetStickerListResponse{StickerInfoList: out}, nil
+}
+
+// stickerProgress returns how far u is toward a sticker's requirement.
+func (s *CollectionService) stickerProgress(u *userdata.User) (func(*gamedata.StickersRecord) int64, error) {
+	missions, err := s.users.Missions(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	var cleared int64
+	for _, m := range missions {
+		if m.Received {
+			cleared++
+		}
+	}
+	cards, err := s.users.Cards(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	limitBreaks := map[int]int{} // card series -> most limit breaks
+	for _, c := range cards {
+		if card := s.store.CardData(c.CardDatasID); card != nil {
+			limitBreaks[card.CardSeriesID] = max(limitBreaks[card.CardSeriesID], c.LimitBreakTimes)
+		}
+	}
+	musics, err := s.users.RhythmGameMusics(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	return func(st *gamedata.StickersRecord) int64 {
+		switch st.RequirementType {
+		case stickerReqMissionCount:
+			return cleared
+		case stickerReqLimitBreak:
+			need := cardMaxLimitBreakTimes
+			if strings.HasPrefix(st.RequirementDetail, "1_") {
+				need = 1
+			}
+			if limitBreaks[st.RequirementValue] >= need {
+				return 1
+			}
+		case stickerReqMusicMastery:
+			levels := s.store.MusicMasteryLevels[st.RequirementValue]
+			if m := musics[st.RequirementValue]; m != nil && len(levels) > 0 && m.MasteryLevel >= levels[len(levels)-1].Level {
+				return 1
+			}
+		}
+		return 0
+	}, nil
 }
 
 func (s *CollectionService) GetGallaryList() (dto.GetGallaryListResponse, error) {
