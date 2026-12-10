@@ -16,4 +16,6 @@ func registerCollection(mux *http.ServeMux, store *gamedata.Store, users userdat
 	mux.HandleFunc("POST /v1/collection/get_character_info", post(s.GetCharacterInfo))
 	mux.HandleFunc("POST /v1/collection/get_music_list", noBodyAs(userRequired, s.GetMusicList))
 	mux.HandleFunc("POST /v1/collection/set_music_play", postAs(userRequired, s.SetMusicPlay))
+	mux.HandleFunc("POST /v1/collection/get_emoji_list", noBodyAs(userRequired, s.GetEmojiList))
+	mux.HandleFunc("POST /v1/collection/set_gallary_data", postAs(userRequired, s.SetGallaryData))
 }

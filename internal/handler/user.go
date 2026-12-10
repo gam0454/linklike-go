@@ -16,6 +16,9 @@ import (
 func registerUser(mux *http.ServeMux, store *gamedata.Store, sessions *service.SessionService, users userdata.Store) {
 	s := service.NewUserService(store, sessions, users)
 	mux.HandleFunc("POST /v1/user/login", postAs(userOptional, s.Login))
+	mux.HandleFunc("POST /v1/user/set_simple_tutorial_finish", postAs(userRequired, s.SetSimpleTutorialFinish))
+	mux.HandleFunc("POST /v1/user/set_contents_release_effect_history", postAs(userRequired, s.SetContentsReleaseEffectHistory))
+	mux.HandleFunc("POST /v1/user/jewel/get_history", noBodyAs(userRequired, s.JewelGetHistory))
 	mux.HandleFunc("PUT /v1/user/push/device", func(w http.ResponseWriter, r *http.Request) {
 		// @RequestBody String (required) returning null: 200 with an empty body.
 		body, err := io.ReadAll(r.Body)

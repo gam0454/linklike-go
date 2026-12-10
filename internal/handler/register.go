@@ -14,4 +14,5 @@ func registerRegister(mux *http.ServeMux, sessions *service.SessionService, user
 	mux.HandleFunc("POST /v1/register/get_terms", noBody(s.GetTerms))
 	mux.HandleFunc("POST /v1/register/approve_terms", postAs(userOptional, s.ApproveTerms))
 	mux.HandleFunc("POST /v1/register/set_user_data", postAs(userRequired, s.SetUserData))
+	mux.HandleFunc("POST /v1/register/set_approve_terms", noBodyAs(userRequired, s.SetApproveTerms))
 }

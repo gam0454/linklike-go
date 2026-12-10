@@ -123,10 +123,20 @@ func (s *MissionService) GetList(u *userdata.User) (dto.MissionGetListResponse, 
 		g.AchieveRewardList = append(append(g.AchieveRewardList, open...), reached...)
 		groups = append(groups, g)
 	}
+	school, err := schoolStageStars(s.users, u)
+	if err != nil {
+		return dto.MissionGetListResponse{}, err
+	}
+	order, err := s.users.CommonMissionOrder(u.ID)
+	if err != nil {
+		return dto.MissionGetListResponse{}, err
+	}
 	return dto.MissionGetListResponse{
 		MissionList: groups,
 		CommonMissionInfo: dto.CommonMission{
-			RhythmGameStar: state.StarTotalCount,
+			SchoolStageStar: school,
+			RhythmGameStar:  state.StarTotalCount,
+			ReceivedOrder:   order,
 		},
 	}, nil
 }

@@ -42,6 +42,8 @@ type Store struct {
 	ChapterPointRewards       map[int][]ChapterPointRewardsRecord       // by chapter id, by point
 	ChapterPointRewardDetails map[int][]ChapterPointRewardDetailsRecord // by chapter point reward id
 	ChapterPortals            []ChapterPortalDatasRecord
+	Emojis                    []EmojisRecord                                  // in order id order
+	EmojiCategories           []EmojiCategoryRecord                           // in order id order
 	cardLevels                map[[2]int]*CardLevelsRecord                    // by {level table, level}
 	CardSkillLevelUpMaterials map[[3]int]*CardSkillLevelUpMaterialsRecord     // by {card series, skill type, from level}
 	CardLimitBreakMaterials   map[[2]int]*CardLimitBreakMaterialsRecord       // by {card series, limit break times}
@@ -346,6 +348,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadChapterMissions(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadEmojis(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadLoginBonuses(masterDir); err != nil {

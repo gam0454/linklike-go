@@ -14,4 +14,8 @@ func registerAccount(mux *http.ServeMux, users userdata.Store) {
 	// (or only the throwaway one its title-screen tap created).
 	mux.HandleFunc("POST /v1/account/connect", postAs(userOptional, s.Connect))
 	mux.HandleFunc("POST /v1/account/set_connect_data", postAs(userRequired, s.SetConnectData))
+	mux.HandleFunc("POST /v1/account/get_connect_user", postAs(userOptional, s.GetConnectUser))
+	mux.HandleFunc("POST /v1/account/get_connect_data", noBodyAs(userRequired, s.GetConnectData))
+	mux.HandleFunc("POST /v1/account/delete_connect_data", postAs(userRequired, s.DeleteConnectData))
+	mux.HandleFunc("POST /v1/account/delete", noBodyAs(userRequired, s.Delete))
 }

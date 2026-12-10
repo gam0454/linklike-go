@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"link-like-lovelive/internal/userdata"
 )
@@ -33,6 +34,9 @@ func (s *HomeService) GetHome(u *userdata.User) (string, error) {
 		return "", err
 	}
 	home["profile_info"] = info
+	if home["finished_simple_tutorial_list"], err = s.finishedSimpleTutorials(u, home["finished_simple_tutorial_list"]); err != nil {
+		return "", err
+	}
 	if home["is_login_bonus"], err = s.loginBonus.HasLoginBonus(u); err != nil {
 		return "", err
 	}
@@ -44,6 +48,25 @@ func (s *HomeService) GetHome(u *userdata.User) (string, error) {
 		return "", err
 	}
 	return string(bytes.TrimRight(buf.Bytes(), "\n")), nil
+}
+
+// finishedSimpleTutorials is the template's finished simple tutorials
+// (those every player has finished) plus the ones u finished, ascending.
+func (s *HomeService) finishedSimpleTutorials(u *userdata.User, template any) ([]int, error) {
+	done, err := s.profiles.users.SimpleTutorials(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	list, _ := template.([]any)
+	for _, v := range list {
+		if n, ok := v.(json.Number); ok {
+			if id, err := n.Int64(); err == nil {
+				done = append(done, int(id))
+			}
+		}
+	}
+	slices.Sort(done)
+	return slices.Compact(done), nil
 }
 
 // homeTemplate is the body HomeController.java returned (a Java text block).

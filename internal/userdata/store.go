@@ -75,6 +75,7 @@ type Credential struct {
 	Salt       []byte
 	Hash       []byte
 	Iterations int
+	UpdatedAt  time.Time // set by Credential
 }
 
 // MyDesign is a saved profile card/icon design ("マイデザイン"). Type is the
@@ -610,6 +611,8 @@ type Store interface {
 	SaveCredential(userID int64, c *Credential) error
 	// Credential returns ErrNotFound when the user has none for provider.
 	Credential(userID int64, provider int) (*Credential, error)
+	// DeleteCredential removes the user's credential for provider (if any).
+	DeleteCredential(userID int64, provider int) error
 
 	// MyDesigns returns the user's designs of designType, oldest first.
 	MyDesigns(userID int64, designType int) ([]MyDesign, error)
@@ -963,6 +966,29 @@ type Store interface {
 	Report(userID, targetID int64, reportType int) error
 	// MuteAndReport tells whether the user muted and reported targetID.
 	MuteAndReport(userID, targetID int64) (muted, reported bool, err error)
+	// SimpleTutorials returns the simple tutorials (contents ids) the user
+	// finished, ascending.
+	SimpleTutorials(userID int64) ([]int, error)
+	// FinishSimpleTutorial records that the user finished a simple
+	// tutorial.
+	FinishSimpleTutorial(userID int64, contentsID int) error
+	// ContentsReleaseEffects returns the contents whose release effect the
+	// user saw, ascending.
+	ContentsReleaseEffects(userID int64) ([]int, error)
+	// SetContentsReleaseEffect records that the user saw a contents'
+	// release effect.
+	SetContentsReleaseEffect(userID int64, contentsID int) error
+	// CardDisplay returns the card the user shows for card series seriesID
+	// (0 if none chosen).
+	CardDisplay(userID int64, seriesID int) (int, error)
+	// SetCardDisplay chooses the card the user shows for seriesID.
+	SetCardDisplay(userID int64, seriesID, cardDatasID int) error
+	// CommonMissionOrder returns the order of the last common mission
+	// reward the user received (0 if none).
+	CommonMissionOrder(userID int64) (int, error)
+	// ReceiveCommonMissions moves the received order from from to to and
+	// grants g; ErrNotEnough if the order is no longer from.
+	ReceiveCommonMissions(userID int64, from, to int, g *Grant) error
 	// ChapterMissions returns the user's progress on the missions of
 	// chapterID, by mission id.
 	ChapterMissions(userID int64, chapterID int) (map[int]ChapterMission, error)

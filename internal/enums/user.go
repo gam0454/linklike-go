@@ -42,3 +42,19 @@ func UserTypeFromInt(v int) *UserType {
 	}
 	return nil
 }
+
+// ContentsReleaseEffectType mirrors the client enum of the same name.
+type ContentsReleaseEffectType int
+
+const (
+	ContentsReleaseEffectTypeUnreleased ContentsReleaseEffectType = 0
+	ContentsReleaseEffectTypeReleased   ContentsReleaseEffectType = 1
+)
+
+// CommonHeaderAnnounsType mirrors the client enum of the same name.
+type CommonHeaderAnnounsType int
+
+const (
+	CommonHeaderAnnounceTypeInfo CommonHeaderAnnounsType = 1
+	CommonHeaderAnnounceTypeLive CommonHeaderAnnounsType = 2
+)

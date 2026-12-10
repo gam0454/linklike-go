@@ -541,6 +541,29 @@ var migrations = []string{
 		received_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, reward_id)
 	);`,
+	// 36: Simple tutorials finished, contents whose release effect was
+	// shown, the card shown for each card series, and the common mission
+	// rewards received (in order).
+	`CREATE TABLE user_simple_tutorials (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		contents_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, contents_id)
+	);
+	CREATE TABLE user_contents_release_effects (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		contents_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, contents_id)
+	);
+	CREATE TABLE user_card_displays (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		card_series_id INTEGER NOT NULL,
+		card_datas_id INTEGER NOT NULL,
+		PRIMARY KEY (user_id, card_series_id)
+	);
+	CREATE TABLE user_common_missions (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id),
+		received_order INTEGER NOT NULL
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -843,15 +866,22 @@ func (s *SQLiteStore) SaveCredential(userID int64, c *Credential) error {
 
 func (s *SQLiteStore) Credential(userID int64, provider int) (*Credential, error) {
 	c := Credential{Provider: provider}
-	err := s.db.QueryRow(`SELECT salt, hash, iterations FROM user_credentials WHERE user_id = ? AND provider = ?`,
-		userID, provider).Scan(&c.Salt, &c.Hash, &c.Iterations)
+	var updated int64
+	err := s.db.QueryRow(`SELECT salt, hash, iterations, updated_at FROM user_credentials WHERE user_id = ? AND provider = ?`,
+		userID, provider).Scan(&c.Salt, &c.Hash, &c.Iterations, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
+	c.UpdatedAt = fromMS(updated)
 	return &c, nil
+}
+
+func (s *SQLiteStore) DeleteCredential(userID int64, provider int) error {
+	_, err := s.db.Exec(`DELETE FROM user_credentials WHERE user_id = ? AND provider = ?`, userID, provider)
+	return err
 }
 
 func (s *SQLiteStore) MyDesigns(userID int64, designType int) ([]MyDesign, error) {
@@ -3583,6 +3613,90 @@ func (s *SQLiteStore) ReceiveChapterRewards(userID int64, ids []int, presents []
 			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
 			return err
 		}
+	}
+	return tx.Commit()
+}
+
+// ints runs query, which selects one integer column.
+func (s *SQLiteStore) ints(query string, args ...any) ([]int, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int{}
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SimpleTutorials(userID int64) ([]int, error) {
+	return s.ints(`SELECT contents_id FROM user_simple_tutorials WHERE user_id = ? ORDER BY contents_id`, userID)
+}
+
+func (s *SQLiteStore) FinishSimpleTutorial(userID int64, contentsID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_simple_tutorials (user_id, contents_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, userID, contentsID)
+	return err
+}
+
+func (s *SQLiteStore) ContentsReleaseEffects(userID int64) ([]int, error) {
+	return s.ints(`SELECT contents_id FROM user_contents_release_effects WHERE user_id = ? ORDER BY contents_id`, userID)
+}
+
+func (s *SQLiteStore) SetContentsReleaseEffect(userID int64, contentsID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_contents_release_effects (user_id, contents_id) VALUES (?, ?) ON CONFLICT DO NOTHING`, userID, contentsID)
+	return err
+}
+
+func (s *SQLiteStore) CardDisplay(userID int64, seriesID int) (int, error) {
+	var id int
+	err := s.db.QueryRow(`SELECT card_datas_id FROM user_card_displays WHERE user_id = ? AND card_series_id = ?`, userID, seriesID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
+func (s *SQLiteStore) SetCardDisplay(userID int64, seriesID, cardDatasID int) error {
+	_, err := s.db.Exec(`INSERT INTO user_card_displays (user_id, card_series_id, card_datas_id) VALUES (?, ?, ?)
+		ON CONFLICT (user_id, card_series_id) DO UPDATE SET card_datas_id = excluded.card_datas_id`, userID, seriesID, cardDatasID)
+	return err
+}
+
+func (s *SQLiteStore) CommonMissionOrder(userID int64) (int, error) {
+	var order int
+	err := s.db.QueryRow(`SELECT received_order FROM user_common_missions WHERE user_id = ?`, userID).Scan(&order)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return order, err
+}
+
+func (s *SQLiteStore) ReceiveCommonMissions(userID int64, from, to int, g *Grant) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var order int
+	err = tx.QueryRow(`SELECT received_order FROM user_common_missions WHERE user_id = ?`, userID).Scan(&order)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if order != from {
+		return fmt.Errorf("received common mission order is %d, not %d: %w", order, from, ErrNotEnough)
+	}
+	if _, err := tx.Exec(`INSERT INTO user_common_missions (user_id, received_order) VALUES (?, ?)
+		ON CONFLICT (user_id) DO UPDATE SET received_order = excluded.received_order`, userID, to); err != nil {
+		return err
+	}
+	if err := grant(tx, userID, g); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

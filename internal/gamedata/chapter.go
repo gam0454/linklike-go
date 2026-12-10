@@ -128,3 +128,42 @@ func (s *Store) ChapterCategory(id int) *ChapterMissionCategorysRecord {
 	}
 	return nil
 }
+
+// EmojisRecord is emojis.tsv: an emoji of a category. RequirementType 8
+// (JOIN_MEMBERSHIP) needs membership RequirementValue.
+type EmojisRecord struct {
+	ID                int
+	Name              string
+	Alias             string
+	Category          int
+	OrderID           int
+	RequirementType   int
+	RequirementDetail string
+	RequirementValue  int
+}
+
+// EmojiCategoryRecord is emojicategory.tsv.
+type EmojiCategoryRecord struct {
+	ID        int
+	Name      string
+	OrderID   int
+	StartTime time.Time
+	EndTime   time.Time
+}
+
+func (s *Store) loadEmojis(dir string) error {
+	var err error
+	if s.Emojis, err = LoadMaster[EmojisRecord](dir, "emojis.tsv"); err != nil {
+		return err
+	}
+	slices.SortStableFunc(s.Emojis, func(a, b EmojisRecord) int {
+		return cmp.Or(cmp.Compare(a.OrderID, b.OrderID), cmp.Compare(a.ID, b.ID))
+	})
+	if s.EmojiCategories, err = LoadMaster[EmojiCategoryRecord](dir, "emojicategory.tsv"); err != nil {
+		return err
+	}
+	slices.SortStableFunc(s.EmojiCategories, func(a, b EmojiCategoryRecord) int {
+		return cmp.Or(cmp.Compare(a.OrderID, b.OrderID), cmp.Compare(a.ID, b.ID))
+	})
+	return nil
+}
