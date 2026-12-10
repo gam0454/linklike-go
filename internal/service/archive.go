@@ -269,11 +269,16 @@ func fesChaptersFromArchive(chapters []gamedata.ArchiveChapter) []dto.ArchiveFes
 	return out
 }
 
-// liveInfoFromArchive mirrors LiveInfo.fromDto. Note the live type is derived
-// from external_link, not from the archive's own live_type column (as in Java).
+// liveInfoFromArchive mirrors LiveInfo.fromDto. The live type is the
+// archive's live_type column, which matches the official responses; Java
+// derived it from external_link (Fes×LIVE when set), which got 154 of the
+// 398 archives wrong. That rule is kept only for an unknown column value.
 func liveInfoFromArchive(a *gamedata.Archive) dto.LiveInfo {
 	liveType := enums.LiveTypeWithMeets
-	if a.ExternalLink != nil && !util.IsBlank(*a.ExternalLink) {
+	switch {
+	case a.LiveType != nil:
+		liveType = *a.LiveType
+	case a.ExternalLink != nil && !util.IsBlank(*a.ExternalLink):
 		liveType = enums.LiveTypeFesLive
 	}
 	return dto.LiveInfo{
