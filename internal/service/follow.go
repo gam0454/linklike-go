@@ -257,5 +257,77 @@ func (s *FollowService) SetFollow(u *userdata.User, req *dto.FollowSetFollowRequ
 	} else if followers >= followerMaxCount {
 		return refuse(enums.FollowSetFollowResultTargetFollowerLimitExceeded)
 	}
-	return ok, s.users.SetFollow(u.ID, target.ID, true)
+	if err := s.users.SetFollow(u.ID, target.ID, true); err != nil {
+		return dto.FollowSetFollowResponse{}, err
+	}
+	return ok, countFollows(s.store, s.users, u, target)
+}
+
+// followCards is the friend_card_list of a live: the friend card of type t
+// of each player u follows, in the order followed. (Circles, whose members
+// would also lend cards, do not exist yet.)
+func followCards(store *gamedata.Store, users userdata.Store, fan *FanLevelService, u *userdata.User, t enums.FollowCardType) ([]dto.FollowCardInfo, error) {
+	p := NewProfileService(store, users, fan)
+	links, err := users.Follows(u.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := []dto.FollowCardInfo{}
+	for i := range links {
+		f := &links[i].User
+		sum, err := p.summary(f, true)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range sum.FriendCards {
+			if c.CardType == nil || *c.CardType != t {
+				continue
+			}
+			card := c.UserCardInfo
+			out = append(out, dto.FollowCardInfo{
+				PlayerID:             f.PlayerID,
+				Name:                 f.Name,
+				FanLevel:             sum.FanLevel,
+				ProfileIconPartsInfo: sum.IconParts,
+				FriendStatus:         enums.FollowFriendStatusFollow,
+				FriendCardInfo:       &card,
+			})
+		}
+	}
+	return out, nil
+}
+
+// checkFollowCard makes sure the friend card a live is played with (none
+// when playerID is empty) is one followCards offers u.
+func checkFollowCard(store *gamedata.Store, users userdata.Store, fan *FanLevelService, u *userdata.User, t enums.FollowCardType, playerID, cardID string) error {
+	if playerID == "" && cardID == "" {
+		return nil
+	}
+	cards, err := followCards(store, users, fan, u, t)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(cards, func(c dto.FollowCardInfo) bool {
+		return c.PlayerID == playerID && c.FriendCardInfo.DCardDatasID == cardID
+	}) {
+		return fmt.Errorf("friend card %q of player %q is not lent to player %s: %w", cardID, playerID, u.PlayerID, ErrBadRequest)
+	}
+	return nil
+}
+
+// countFollows sets u's follow missions to how many players u follows and
+// target's follower missions to how many follow target.
+func countFollows(store *gamedata.Store, users userdata.Store, u, target *userdata.User) error {
+	follows, _, err := users.FollowCounts(u.ID)
+	if err != nil {
+		return err
+	}
+	if err := raiseMissionProgress(store, users, u, enums.MissionConditionFollowCount, int64(follows)); err != nil {
+		return err
+	}
+	_, followers, err := users.FollowCounts(target.ID)
+	if err != nil {
+		return err
+	}
+	return raiseMissionProgress(store, users, target, enums.MissionConditionFollowerCount, int64(followers))
 }

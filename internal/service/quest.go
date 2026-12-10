@@ -350,6 +350,10 @@ func (s *QuestService) GetLiveSetting(u *userdata.User, req *dto.GetLiveSettingR
 	if err != nil {
 		return dto.GetLiveSettingResponse{}, err
 	}
+	friendCards, err := followCards(s.store, s.users, s.fan, u, enums.FollowCardTypeSchoolIdolStage)
+	if err != nil {
+		return dto.GetLiveSettingResponse{}, err
+	}
 	return dto.GetLiveSettingResponse{
 		QuestLiveType:      req.QuestLiveType,
 		StageID:            st.ID,
@@ -360,7 +364,7 @@ func (s *QuestService) GetLiveSetting(u *userdata.User, req *dto.GetLiveSettingR
 		UserCardDataList:   cards,
 		RentalDeckData:     rentalDecks,
 		RentalCardDataList: rentalCards,
-		FriendCardList:     []dto.FollowCardInfo{},
+		FriendCardList:     friendCards,
 	}, nil
 }
 
@@ -412,6 +416,9 @@ func (s *QuestService) SetLiveSetting(u *userdata.User, req *dto.SetLiveSettingR
 		if !slices.ContainsFunc(musics, func(m dto.StageMusic) bool { return m.MMusicsID == music && m.IsEnable }) {
 			return dto.GetLiveInfoResponse{}, fmt.Errorf("stage %d cannot be played with music %d: %w", st.ID, music, ErrBadRequest)
 		}
+	}
+	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeSchoolIdolStage, req.FriendCardPlayerID, req.FriendCardID); err != nil {
+		return dto.GetLiveInfoResponse{}, err
 	}
 	live := &userdata.QuestLive{
 		ID: questLiveID(st.Type, st.ID), QuestType: st.Type, StageID: st.ID, MusicID: music,
@@ -538,6 +545,9 @@ func (s *QuestService) GetLiveInfo(u *userdata.User, req *dto.QuestLiveIDRequest
 // SetStart starts u's live.
 func (s *QuestService) SetStart(u *userdata.User, req *dto.SetStartRequest) (dto.SetStartResponse, error) {
 	now := time.Now()
+	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeSchoolIdolStage, req.FriendCardPlayerID, req.FriendCardID); err != nil {
+		return dto.SetStartResponse{}, err
+	}
 	err := s.users.StartQuestLive(u.ID, req.QuestLiveID, now)
 	if errors.Is(err, userdata.ErrNotFound) {
 		return dto.SetStartResponse{}, fmt.Errorf("no quest live %q to start: %w", req.QuestLiveID, ErrBadRequest)

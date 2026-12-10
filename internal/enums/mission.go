@@ -54,6 +54,8 @@ const (
 	MissionConditionDisplayClockToHomeScreen MissionConditionType = 121
 	MissionConditionChangeClockDesign        MissionConditionType = 122
 	MissionConditionChangeProfileCard        MissionConditionType = 124
+	MissionConditionFollowCount              MissionConditionType = 201
+	MissionConditionFollowerCount            MissionConditionType = 202
 )
 
 // BeginnerMissionStatus is a beginner mission's state in

@@ -59,6 +59,10 @@ func (s *RhythmGameService) Home(u *userdata.User) (dto.RhythmGameHomeGetRespons
 		fanLevels = append(fanLevels, dto.MemberFanlevelInfo{CharactersID: id, MemberFanlevel: fans[id].MemberLevel})
 	}
 
+	friendCards, err := followCards(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame)
+	if err != nil {
+		return dto.RhythmGameHomeGetResponse{}, err
+	}
 	return dto.RhythmGameHomeGetResponse{
 		MusicList:                 musics,
 		RhythmGameDeckList:        decks,
@@ -67,7 +71,7 @@ func (s *RhythmGameService) Home(u *userdata.User) (dto.RhythmGameHomeGetRespons
 		ReceivedTotalMissionOrder: state.ReceivedTotalMissionOrder,
 		RhythmGameStarTotalCount:  state.StarTotalCount,
 		MemberFanlevelList:        fanLevels,
-		FriendCardList:            []dto.FollowCardInfo{},
+		FriendCardList:            friendCards,
 		AutoPlayTicketInfo:        autoPlayTicket(state, time.Now()),
 	}, nil
 }
@@ -229,6 +233,9 @@ func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSe
 	}
 	if mag < 1 {
 		return dto.Empty{}, fmt.Errorf("bad stamina magnification %d: %w", mag, ErrBadRequest)
+	}
+	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame, req.FriendCardPlayerID, req.FriendCardID); err != nil {
+		return dto.Empty{}, err
 	}
 	return dto.Empty{}, s.users.StartLive(u.ID, &userdata.Live{
 		MusicID:              req.MusicID,

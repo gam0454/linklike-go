@@ -6,6 +6,7 @@ import (
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
 
@@ -155,5 +156,53 @@ func TestFriend(t *testing.T) {
 	}
 	if st, _ := users.FriendState(me.ID, other.ID); st != userdata.FriendStateNone {
 		t.Fatal("request left", st)
+	}
+}
+
+func TestFollowCards(t *testing.T) {
+	p, users, me, _ := newProfileTest(t)
+	p.store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
+	p.store.CardRarities = gamedata.NewOrderedMap[int, *gamedata.CardRaritiesRecord]()
+	for _, id := range []int{100, 200} {
+		p.store.CardDatas.Put(id, &gamedata.CardDatasRecord{ID: id, CharactersID: 1021})
+	}
+	lender, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "LENDER", DeviceSpecificID: "d3", Name: "lender"},
+		Cards: []userdata.Card{{CardDatasID: 100, StyleLevel: 1}, {CardDatasID: 200, StyleLevel: 1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := users.SetFriendCards(lender.ID, map[int]int{int(enums.FollowCardTypeRhythmGame): 200}); err != nil {
+		t.Fatal(err)
+	}
+	if cards, err := followCards(p.store, users, p.fan, me, enums.FollowCardTypeRhythmGame); err != nil || len(cards) != 0 {
+		t.Fatal("cards before following:", cards, err)
+	}
+	if err := users.SetFollow(me.ID, lender.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	rhythm, err := followCards(p.store, users, p.fan, me, enums.FollowCardTypeRhythmGame)
+	if err != nil || len(rhythm) != 1 || rhythm[0].PlayerID != "LENDER" || rhythm[0].FriendCardInfo.CardDatasID != 200 || rhythm[0].FriendStatus != enums.FollowFriendStatusFollow {
+		t.Fatal(rhythm, err)
+	}
+	// Unset: the default card (lowest id).
+	stage, err := followCards(p.store, users, p.fan, me, enums.FollowCardTypeSchoolIdolStage)
+	if err != nil || len(stage) != 1 || stage[0].FriendCardInfo.CardDatasID != 100 {
+		t.Fatal(stage, err)
+	}
+
+	id := rhythm[0].FriendCardInfo.DCardDatasID
+	if err := checkFollowCard(p.store, users, p.fan, me, enums.FollowCardTypeRhythmGame, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFollowCard(p.store, users, p.fan, me, enums.FollowCardTypeRhythmGame, "LENDER", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFollowCard(p.store, users, p.fan, me, enums.FollowCardTypeSchoolIdolStage, "LENDER", id); !errors.Is(err, ErrBadRequest) {
+		t.Fatal("wrong type accepted:", err)
+	}
+	if err := checkFollowCard(p.store, users, p.fan, me, enums.FollowCardTypeRhythmGame, "OTHER", id); !errors.Is(err, ErrBadRequest) {
+		t.Fatal("unfollowed player accepted:", err)
 	}
 }

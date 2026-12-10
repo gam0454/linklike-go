@@ -311,6 +311,9 @@ func (s *RhythmGameService) GrandPrixSetStartLive(u *userdata.User, req *dto.Rhy
 	if len(decks[st.ID]) == 0 {
 		return dto.Empty{}, fmt.Errorf("stage %d has no deck: %w", st.ID, ErrBadRequest)
 	}
+	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame, req.FriendCardPlayerID, req.FriendCardID); err != nil {
+		return dto.Empty{}, err
+	}
 	return dto.Empty{}, s.users.StartLive(u.ID, &userdata.Live{
 		MusicID:              req.MusicID,
 		Difficulty:           int(req.MusicScoreDifficulty),
