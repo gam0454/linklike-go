@@ -727,6 +727,11 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 // countClear counts n clears of st on the standard and daily live clear
 // missions.
 func (s *QuestService) countClear(u *userdata.User, st *questStage, n int64) error {
+	if st.UseType == stageUseStamina {
+		if err := addChapterProgress(s.store, s.users, u, chapterConditionUsePlayPoint, int64(st.UseNum)*n); err != nil {
+			return err
+		}
+	}
 	switch st.Type {
 	case questTypeStandard:
 		return addMissionProgress(s.store, s.users, u, enums.MissionConditionStandardLiveClear, n)

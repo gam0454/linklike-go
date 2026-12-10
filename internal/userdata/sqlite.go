@@ -517,6 +517,30 @@ var migrations = []string{
 		created_at INTEGER NOT NULL,
 		PRIMARY KEY (user_id, friend_id)
 	);`,
+	// 35: Chapter missions (progress counted by the server; received ones
+	// gave their points), the days counted for day-count missions, and the
+	// chapter point rewards received.
+	`CREATE TABLE user_chapter_missions (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		chapter_id INTEGER NOT NULL,
+		mission_id INTEGER NOT NULL,
+		progress INTEGER NOT NULL DEFAULT 0,
+		received INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (user_id, chapter_id, mission_id)
+	);
+	CREATE TABLE user_chapter_days (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		chapter_id INTEGER NOT NULL,
+		kind INTEGER NOT NULL,
+		day TEXT NOT NULL,
+		PRIMARY KEY (user_id, chapter_id, kind, day)
+	);
+	CREATE TABLE user_chapter_rewards (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		reward_id INTEGER NOT NULL,
+		received_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, reward_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -832,7 +856,7 @@ func (s *SQLiteStore) Credential(userID int64, provider int) (*Credential, error
 
 func (s *SQLiteStore) MyDesigns(userID int64, designType int) ([]MyDesign, error) {
 	rows, err := s.db.Query(`SELECT id, design_type, parts_info, name, created_at, updated_at
-		FROM user_my_designs WHERE user_id = ? AND design_type = ? ORDER BY created_at, id`, userID, designType)
+		FROM user_my_designs WHERE user_id = ? AND design_type = ? ORDER BY created_at, rowid`, userID, designType)
 	if err != nil {
 		return nil, err
 	}
@@ -3454,4 +3478,111 @@ func (s *SQLiteStore) BreakOffFriend(userID, friendID int64) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *SQLiteStore) ChapterMissions(userID int64, chapterID int) (map[int]ChapterMission, error) {
+	rows, err := s.db.Query(`SELECT mission_id, progress, received FROM user_chapter_missions
+		WHERE user_id = ? AND chapter_id = ?`, userID, chapterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]ChapterMission{}
+	for rows.Next() {
+		var id int
+		var m ChapterMission
+		if err := rows.Scan(&id, &m.Progress, &m.Received); err != nil {
+			return nil, err
+		}
+		out[id] = m
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) AddChapterMissionProgress(userID int64, chapterID, missionID int, delta int64) error {
+	_, err := s.db.Exec(`INSERT INTO user_chapter_missions (user_id, chapter_id, mission_id, progress) VALUES (?, ?, ?, ?)
+		ON CONFLICT (user_id, chapter_id, mission_id) DO UPDATE SET progress = progress + excluded.progress`,
+		userID, chapterID, missionID, delta)
+	return err
+}
+
+func (s *SQLiteStore) AddChapterDay(userID int64, chapterID, kind int, day string) (bool, error) {
+	res, err := s.db.Exec(`INSERT INTO user_chapter_days (user_id, chapter_id, kind, day) VALUES (?, ?, ?, ?)
+		ON CONFLICT DO NOTHING`, userID, chapterID, kind, day)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *SQLiteStore) ReceiveChapterMission(userID int64, chapterID, missionID, categoryID int, point int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO user_chapter_missions (user_id, chapter_id, mission_id, received) VALUES (?, ?, ?, 1)
+		ON CONFLICT (user_id, chapter_id, mission_id) DO UPDATE SET received = 1 WHERE received = 0`,
+		userID, chapterID, missionID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("chapter %d mission %d: received already: %w", chapterID, missionID, ErrNotEnough)
+	}
+	if point > 0 {
+		if _, err := tx.Exec(`INSERT INTO user_chapter_points (user_id, chapter_id, category_id, point) VALUES (?, ?, ?, ?)
+			ON CONFLICT (user_id, chapter_id, category_id) DO UPDATE SET point = point + excluded.point`,
+			userID, chapterID, categoryID, point); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) ChapterRewards(userID int64) (map[int]bool, error) {
+	rows, err := s.db.Query(`SELECT reward_id FROM user_chapter_rewards WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var id int
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ReceiveChapterRewards(userID int64, ids []int, presents []Present) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	for _, id := range ids {
+		res, err := tx.Exec(`INSERT INTO user_chapter_rewards (user_id, reward_id, received_at) VALUES (?, ?, ?)
+			ON CONFLICT DO NOTHING`, userID, id, ms(now))
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("chapter point reward %d: received already: %w", id, ErrNotEnough)
+		}
+	}
+	for i := range presents {
+		p := &presents[i]
+		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
+			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

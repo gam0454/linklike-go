@@ -70,6 +70,9 @@ func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.Us
 	if err := s.users.UpdateUser(u); err != nil {
 		return dto.UserLoginResponse{}, err
 	}
+	if err := countChapterLogin(s.store, s.users, u, u.LastLoginAt); err != nil {
+		return dto.UserLoginResponse{}, err
+	}
 	tutorials, inTutorial, err := s.tutorialsStatus(u)
 	if err != nil {
 		return dto.UserLoginResponse{}, err

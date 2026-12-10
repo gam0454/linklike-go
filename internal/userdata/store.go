@@ -963,6 +963,24 @@ type Store interface {
 	Report(userID, targetID int64, reportType int) error
 	// MuteAndReport tells whether the user muted and reported targetID.
 	MuteAndReport(userID, targetID int64) (muted, reported bool, err error)
+	// ChapterMissions returns the user's progress on the missions of
+	// chapterID, by mission id.
+	ChapterMissions(userID int64, chapterID int) (map[int]ChapterMission, error)
+	// AddChapterMissionProgress adds delta to the user's progress on a
+	// mission of chapterID.
+	AddChapterMissionProgress(userID int64, chapterID, missionID int, delta int64) error
+	// AddChapterDay records that day counted for the day-count missions of
+	// kind in chapterID; false when it was already.
+	AddChapterDay(userID int64, chapterID, kind int, day string) (bool, error)
+	// ReceiveChapterMission marks a mission of chapterID received and adds
+	// its point to categoryID; ErrNotEnough if it was received already.
+	ReceiveChapterMission(userID int64, chapterID, missionID, categoryID int, point int64) error
+	// ChapterRewards returns the chapter point rewards the user received.
+	ChapterRewards(userID int64) (map[int]bool, error)
+	// ReceiveChapterRewards marks the rewards ids received and puts
+	// presents in the box; ErrNotEnough (and nothing done) if one was
+	// received already.
+	ReceiveChapterRewards(userID int64, ids []int, presents []Present) error
 	// Follows returns the players the user follows (At: since when), oldest
 	// first.
 	Follows(userID int64) ([]Link, error)
@@ -1041,3 +1059,9 @@ const (
 	FriendStateWaiting               // the other player sent a request
 	FriendStateFriend
 )
+
+// ChapterMission is the user's progress on one chapter mission.
+type ChapterMission struct {
+	Progress int64
+	Received bool
+}
