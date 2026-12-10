@@ -54,9 +54,9 @@ type staminaState struct {
 	Max int64
 }
 
-// currentStamina is u's stamina at now: the stored value (the max if it was
-// never changed) plus what recovered since, and the SIsCa recoveries of
-// today.
+// currentStamina is u's stamina at now: the stored value (the max, counting
+// from when u was created, if it was never changed) plus what recovered
+// since, and the SIsCa recoveries of today.
 func currentStamina(users userdata.Store, u *userdata.User, now time.Time) (staminaState, error) {
 	up, err := itemCount(users, u, staminaMaxUpItemID)
 	if err != nil {
@@ -68,7 +68,9 @@ func currentStamina(users userdata.Store, u *userdata.User, now time.Time) (stam
 		return staminaState{}, err
 	}
 	if st == nil {
-		out.Now = out.Max
+		// The official server sends the account's creation time as
+		// stamina_recovery_time until the stamina is first used.
+		out.Now, out.UpdatedAt = out.Max, u.CreatedAt
 	} else {
 		out.Stamina = *st
 	}
@@ -101,7 +103,7 @@ func gameDayOf(t time.Time) string {
 }
 
 // staminaDTO is st as the client gets it: stamina_recovery_time is when
-// its recovery counts from (null if it was never changed); the client adds
+// its recovery counts from (null only if that is unknown); the client adds
 // what recovered since.
 func staminaDTO(st staminaState) dto.UserStamina {
 	out := dto.UserStamina{StaminaNow: st.Now, StaminaMax: st.Max}

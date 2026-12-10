@@ -214,8 +214,10 @@ func TestStaminaRecovery(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if st, err := currentStamina(users, u, now); err != nil || st.Now != staminaBase || st.Max != staminaBase || staminaDTO(st).StaminaRecoveryTime != nil {
+	if st, err := currentStamina(users, u, now); err != nil || st.Now != staminaBase || st.Max != staminaBase {
 		t.Fatalf("new player = %+v, %v", st, err)
+	} else if rt := staminaDTO(st).StaminaRecoveryTime; rt == nil || !rt.Equal(u.CreatedAt) {
+		t.Fatalf("new player stamina_recovery_time = %v, want creation time %v", rt, u.CreatedAt)
 	}
 
 	// 1 every 6 minutes: 61 minutes after 5 is 15, counting on from the
