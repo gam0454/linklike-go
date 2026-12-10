@@ -78,7 +78,7 @@ func TestBoxEventDrops(t *testing.T) {
 	}
 	// Box 72 twice: the limited item 721, then 722 (721 is used up); 12
 	// progress opens bonus box 73 (-10).
-	want := []dto.BoxEventDropItemData{{72, 721}, {72, 722}, {73, 731}}
+	want := []dto.BoxEventDropItemData{{BoxDatasID: 72, BoxItemDatasID: 721}, {BoxDatasID: 72, BoxItemDatasID: 722}, {BoxDatasID: 73, BoxItemDatasID: 731}}
 	if !slices.Equal(r.ReceivedBoxItemDatas, want) || r.AdditionalBoxProgressPoint != 2 || r.SpecialRewardProgressPoint != 3 || r.NowDropBoxCount != 2 {
 		t.Fatal(r)
 	}

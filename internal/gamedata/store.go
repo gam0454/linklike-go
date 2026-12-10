@@ -14,45 +14,52 @@ import (
 // Store replaces the Java *Factory classes and their static maps. It is loaded
 // once at startup and then only read, so it is safe for concurrent use.
 type Store struct {
-	AdvDatas                  *OrderedMap[int, *AdvDatasRecord]
-	AdvSeries                 *OrderedMap[int, *AdvSeriesRecord]
-	CardDatas                 *OrderedMap[int, *CardDatasRecord]
-	CardSeries                *OrderedMap[int, *CardSeriesRecord]
-	StyleMovies               map[int][]*StyleMoviesRecord // by card series id
-	StyleVoices               map[int][]*StyleVoicesRecord // by card series id
-	Characters                *OrderedMap[int, *CharactersRecord]
-	Comics                    *OrderedMap[int, *ComicsRecord]
-	Musics                    *OrderedMap[int, *MusicsRecord]
-	Seasons                   *OrderedMap[int, *SeasonsRecord]
-	CardRarities              *OrderedMap[int, *CardRaritiesRecord]
-	Items                     *OrderedMap[int, *ItemsRecord]
-	Missions                  *OrderedMap[int, *MissionsRecord]
-	MissionRewards            map[int][]MissionRewardsRecord               // by missions id, in id order
-	MissionAchieveRewards     map[int][]MissionAchieveRewardsRecord        // by mission type, in sort order
-	BeginnerBannerRewards     map[int][]BeginnerMissionBannerRewardsRecord // by mission type, in id order
-	CommonMissions            []CommonMissionsRecord                       // in order id order
-	MusicScoreRewardDatas     *OrderedMap[int, *MusicScoreRewardDatasRecord]
-	musicScoreRewards         map[[2]int]*MusicScoreRewardsRecord // by {series, type}
-	MusicLevels               []MusicLevelsRecord                 // by TotalExp
-	Tutorials                 []TutorialsRecord                   // file order
-	Chapters                  *OrderedMap[int, *ChaptersRecord]
-	ChapterCategories         []ChapterMissionCategorysRecord           // by CategoryID
-	ChapterRanks              []ChapterRanksRecord                      // by RequirePoint
-	ChapterMissions           []ChapterMissionsRecord                   // in sort order
-	ChapterPointRewards       map[int][]ChapterPointRewardsRecord       // by chapter id, by point
-	ChapterPointRewardDetails map[int][]ChapterPointRewardDetailsRecord // by chapter point reward id
-	ChapterPortals            []ChapterPortalDatasRecord
-	Emojis                    []EmojisRecord        // in order id order
-	EmojiCategories           []EmojiCategoryRecord // in order id order
-	BoxEventSeries            map[int]*BoxEventSeriesRecord
-	BoxDatas                  map[int][]BoxDatasRecord                        // by box event, in id order
-	BoxItemDatas              map[int][]BoxItemDatasRecord                    // by box, in id order
-	SpecialRewardProgress     map[int][]SpecialRewardProgressDatasRecord      // by box event, in order id order
-	cardLevels                map[[2]int]*CardLevelsRecord                    // by {level table, level}
-	CardSkillLevelUpMaterials map[[3]int]*CardSkillLevelUpMaterialsRecord     // by {card series, skill type, from level}
-	CardLimitBreakMaterials   map[[2]int]*CardLimitBreakMaterialsRecord       // by {card series, limit break times}
-	skillLvUpCosts            map[[2]int]map[int]int64                        // by {item series, from level}: item id to count
-	CardEvolutionMaterials    *OrderedMap[int, *CardEvolutionMaterialsRecord] // by evolved card id
+	AdvDatas                      *OrderedMap[int, *AdvDatasRecord]
+	AdvSeries                     *OrderedMap[int, *AdvSeriesRecord]
+	CardDatas                     *OrderedMap[int, *CardDatasRecord]
+	CardSeries                    *OrderedMap[int, *CardSeriesRecord]
+	StyleMovies                   map[int][]*StyleMoviesRecord // by card series id
+	StyleVoices                   map[int][]*StyleVoicesRecord // by card series id
+	Characters                    *OrderedMap[int, *CharactersRecord]
+	Comics                        *OrderedMap[int, *ComicsRecord]
+	Musics                        *OrderedMap[int, *MusicsRecord]
+	Seasons                       *OrderedMap[int, *SeasonsRecord]
+	CardRarities                  *OrderedMap[int, *CardRaritiesRecord]
+	Items                         *OrderedMap[int, *ItemsRecord]
+	Missions                      *OrderedMap[int, *MissionsRecord]
+	MissionRewards                map[int][]MissionRewardsRecord               // by missions id, in id order
+	MissionAchieveRewards         map[int][]MissionAchieveRewardsRecord        // by mission type, in sort order
+	BeginnerBannerRewards         map[int][]BeginnerMissionBannerRewardsRecord // by mission type, in id order
+	CommonMissions                []CommonMissionsRecord                       // in order id order
+	MusicScoreRewardDatas         *OrderedMap[int, *MusicScoreRewardDatasRecord]
+	musicScoreRewards             map[[2]int]*MusicScoreRewardsRecord // by {series, type}
+	MusicLevels                   []MusicLevelsRecord                 // by TotalExp
+	Tutorials                     []TutorialsRecord                   // file order
+	Chapters                      *OrderedMap[int, *ChaptersRecord]
+	ChapterCategories             []ChapterMissionCategorysRecord           // by CategoryID
+	ChapterRanks                  []ChapterRanksRecord                      // by RequirePoint
+	ChapterMissions               []ChapterMissionsRecord                   // in sort order
+	ChapterPointRewards           map[int][]ChapterPointRewardsRecord       // by chapter id, by point
+	ChapterPointRewardDetails     map[int][]ChapterPointRewardDetailsRecord // by chapter point reward id
+	ChapterPortals                []ChapterPortalDatasRecord
+	Emojis                        []EmojisRecord        // in order id order
+	EmojiCategories               []EmojiCategoryRecord // in order id order
+	BoxEventSeries                map[int]*BoxEventSeriesRecord
+	BoxDatas                      map[int][]BoxDatasRecord                   // by box event, in id order
+	BoxItemDatas                  map[int][]BoxItemDatasRecord               // by box, in id order
+	SpecialRewardProgress         map[int][]SpecialRewardProgressDatasRecord // by box event, in order id order
+	GradeChalSeasons              map[int]*GradeChalSeasonRecord
+	GradeChalStages               map[int]*GradeChalQuestStagesRecord
+	GradeChalSeasonStages         map[int][]*GradeChalQuestStagesRecord           // by season, in order id order
+	GradeChalStageRewards         map[int][]GradeChalQuestStagesRewardsRecord     // by stage, in order id order
+	GradeChalStageRewardData      map[int64][]GradeChalRewardDataRecord           // by stage reward
+	GradeChalTotalScoreRewards    map[int][]GradeChalTotalScoreRewardsRecord      // by season, by total score
+	GradeChalTotalScoreRewardData map[int64][]GradeChalRewardDataRecord           // by total score reward
+	cardLevels                    map[[2]int]*CardLevelsRecord                    // by {level table, level}
+	CardSkillLevelUpMaterials     map[[3]int]*CardSkillLevelUpMaterialsRecord     // by {card series, skill type, from level}
+	CardLimitBreakMaterials       map[[2]int]*CardLimitBreakMaterialsRecord       // by {card series, limit break times}
+	skillLvUpCosts                map[[2]int]map[int]int64                        // by {item series, from level}: item id to count
+	CardEvolutionMaterials        *OrderedMap[int, *CardEvolutionMaterialsRecord] // by evolved card id
 
 	// Rhythm game class missions and total missions.
 	ClassDatas          map[int][]RhythmGameClassDatasRecord          // by condition type, in order id order
@@ -358,6 +365,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadBoxEvents(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadGradeChallenge(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadLoginBonuses(masterDir); err != nil {

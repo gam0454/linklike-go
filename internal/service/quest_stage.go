@@ -87,6 +87,8 @@ func (s *QuestService) questStage(questType int, stageID int) (*questStage, erro
 		return s.gpQuestStage(stageID)
 	case questTypeRaid:
 		return s.raidQuestStage(stageID)
+	case questTypeGradeChallenge:
+		return s.gcQuestStage(stageID)
 	default:
 		return nil, fmt.Errorf("quest type %d is not supported: %w", questType, ErrBadRequest)
 	}
@@ -211,6 +213,8 @@ func (s *QuestService) openStage(u *userdata.User, questType int64, stageID int,
 		if open, err = s.raidOpenStage(u, st.raid, now); err != nil {
 			return nil, nil, err
 		}
+	case questTypeGradeChallenge:
+		open = s.gcStageOpen(st.ID, now)
 	}
 	if !open {
 		return nil, nil, fmt.Errorf("stage %d of quest type %d is locked: %w", stageID, questType, ErrBadRequest)

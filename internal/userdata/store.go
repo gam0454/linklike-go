@@ -1160,8 +1160,19 @@ type Store interface {
 	// order) after the received ones before and grants g; ErrConflict (and
 	// nothing changed) if other rewards were received meanwhile.
 	ReceiveBoxSpecialRewards(userID int64, eventID int, received int, ids []int, g *Grant) error
+	// QuestStageBests returns every player's record of the stages
+	// stageIDs of questType, for rankings.
+	QuestStageBests(questType int, stageIDs []int) ([]StageBest, error)
 
 	Close() error
+}
+
+// StageBest is a player's record of one stage.
+type StageBest struct {
+	User       User
+	StageID    int
+	BestLove   int64
+	PlayReport string
 }
 
 // BoxEventState is a player's progress in a box event.

@@ -196,7 +196,6 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 		DailyLiveStatus:       liveStatusAvailable,
 		MusicLiveStatus:       liveStatusAvailable,
 		GradeLiveStatus:       liveStatusAvailable,
-		GradeChallengeStatus:  liveStatusNoEntry,
 		DreamLiveStatus:       liveStatusAvailable,
 		StandardAreaSelect:    areas,
 		DreamLiveMemberSelect: dream,
@@ -204,6 +203,7 @@ func (s *QuestService) GetQuestTop(u *userdata.User) (dto.GetQuestTopResponse, e
 		OpenCampaignIDList:    []int{},
 	}
 	out.RaidEventStatus, out.RaidEventID, out.RaidEventStartDatetime, out.RaidEventEndDatetime = s.raidQuestTop(now)
+	s.gcQuestTop(&out, now)
 	return out, s.gpQuestTop(u, &out, now)
 }
 
@@ -623,6 +623,9 @@ func (s *QuestService) SetFinish(u *userdata.User, req *dto.SetFinishRequest) (d
 	if live.QuestType == questTypeRaid {
 		return s.raidFinish(u, live, love, req.PlayReport)
 	}
+	if live.QuestType == questTypeGradeChallenge {
+		return s.gcFinish(u, live, love, req.PlayReport)
+	}
 	st, err := s.questStage(live.QuestType, live.StageID)
 	if err != nil {
 		return dto.SetFinishResponse{}, err
@@ -819,6 +822,20 @@ func (s *QuestService) GetResult(u *userdata.User, req *dto.QuestLiveIDRequest) 
 			MastaryLevelExperience:            d.MastaryLevelExperience,
 			MastaryLevelTotalExperienceBefore: d.MastaryLevelTotalExperienceBefore,
 			FirstClearFlag:                    d.FirstClearFlag, FirstCompleteClearFlag: d.FirstCompleteClearFlag,
+		}, nil
+	case questTypeGradeChallenge:
+		var d dto.GradeChallengeGetResultResponse
+		if err := json.Unmarshal([]byte(live.Result), &d); err != nil {
+			return dto.QuestGetResultResponse{}, err
+		}
+		level, exp, err := s.musicMasteryOf(u, live.MusicID)
+		if err != nil {
+			return dto.QuestGetResultResponse{}, err
+		}
+		return dto.QuestGetResultResponse{
+			QuestLiveType: d.QuestLiveType, StageID: d.QuestStageID, QuestResult: d.QuestResult, ResultLove: d.ResultLove,
+			BestLove: d.ResultLove + max(d.AddHighScore, 0), MusicID: live.MusicID, RewardList: []dto.QuestReward{}, PlayReport: d.PlayReport,
+			MastaryLevelBefore: int64(level), MastaryLevelAfter: int64(level), MastaryLevelTotalExperienceBefore: exp,
 		}, nil
 	case questTypeLearning:
 		var d dto.MusicLearningGetResultResponse
