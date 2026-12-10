@@ -356,3 +356,53 @@ type SetFesCameraResponse struct {
 	CameraType       *enums.LiveCameraType `json:"camera_type"`
 	FocusCharacterID int                   `json:"focus_character_id"`
 }
+
+// Cheer ranking target periods and my_rank_status values.
+const (
+	CheerPeriodCurrent       = "current"
+	CheerPeriodPrevious      = "previous"
+	CheerRankRanked          = "ranked"
+	CheerRankOutOfRank       = "out_of_rank"
+	CheerRankNotParticipated = "not_participated"
+)
+
+type ArchiveGetRankingListRequest struct {
+	TargetPeriod string `json:"target_period"`
+	MemberID     int    `json:"member_id"`
+}
+
+type ArchiveCheerRewardData struct {
+	CheerRewardDatasID int64          `json:"cheer_reward_datas_id"`
+	ItemType           enums.ItemType `json:"item_type"`
+	ItemID             int            `json:"item_id"`
+	Num                int            `json:"num"`
+}
+
+type ArchiveCheerReward struct {
+	CheerRewardsID int64                    `json:"cheer_rewards_id"`
+	MinTargetNum   int                      `json:"min_target_num"`
+	MaxTargetNum   int                      `json:"max_target_num"`
+	RewardDatas    []ArchiveCheerRewardData `json:"reward_datas"`
+}
+
+type ArchiveCheerRanking struct {
+	Rank          int    `json:"rank"`
+	PlayerID      string `json:"player_id"`
+	PlayerName    string `json:"player_name"`
+	IconPartsInfo string `json:"icon_parts_info"`
+	CheerPoint    int64  `json:"cheer_point"`
+	IsMutePlayer  bool   `json:"is_mute_player"`
+}
+
+// ArchiveGetRankingListResponse: fields in the order the official server
+// sends them; the times are yyyy-MM-dd'T'HH:mm:ss'Z' or null.
+type ArchiveGetRankingListResponse struct {
+	Status           int                   `json:"status"`
+	RankingStartTime *string               `json:"ranking_start_time"`
+	RankingEndTime   *string               `json:"ranking_end_time"`
+	MyRankStatus     string                `json:"my_rank_status"`
+	MyRank           int                   `json:"my_rank"`
+	CheerPoint       int64                 `json:"cheer_point"`
+	CheerRewards     []ArchiveCheerReward  `json:"cheer_rewards"`
+	CheerRankings    []ArchiveCheerRanking `json:"cheer_rankings"`
+}

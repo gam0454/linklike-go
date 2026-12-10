@@ -45,6 +45,10 @@ type Store struct {
 	Emojis                        []EmojisRecord        // in order id order
 	EmojiCategories               []EmojiCategoryRecord // in order id order
 	BoxEventSeries                map[int]*BoxEventSeriesRecord
+	CheerMembers                  []CheerMembersRecord
+	CheerRankings                 map[int][]CheerRankingsRecord              // by character id, by start time
+	CheerRewards                  map[int][]CheerRewardsRecord               // by cheer ranking id, by rank
+	CheerRewardDatas              map[int64][]CheerRewardDatasRecord         // by cheer reward id
 	BoxDatas                      map[int][]BoxDatasRecord                   // by box event, in id order
 	BoxItemDatas                  map[int][]BoxItemDatasRecord               // by box, in id order
 	SpecialRewardProgress         map[int][]SpecialRewardProgressDatasRecord // by box event, in order id order
@@ -369,6 +373,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadBoxEvents(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadCheer(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadGradeChallenge(masterDir); err != nil {

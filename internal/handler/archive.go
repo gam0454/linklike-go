@@ -17,6 +17,7 @@ func registerArchive(mux *http.ServeMux, store *gamedata.Store, ws *service.With
 	mux.HandleFunc("POST /v1/archive/get_fes_archive_data", post(s.GetFesArchiveData))
 	mux.HandleFunc("POST /v1/archive/get_fes_timeline_data", noBody(s.GetFesTimelineData))
 	mux.HandleFunc("POST /v1/archive/set_fes_camera", post(s.SetFesCamera))
+	mux.HandleFunc("POST /v1/archive/get_ranking_list", post(s.GetRankingList))
 	mux.HandleFunc("POST /v1/archive/get_with_station_list", postAs(userOptional, ws.GetList))
 	mux.HandleFunc("POST /v1/archive/get_with_station_data", postAs(userRequired, ws.GetData))
 }
