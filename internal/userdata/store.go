@@ -1163,6 +1163,12 @@ type Store interface {
 	// time only, puts presents in the user's present box. It reports
 	// whether this was the first time.
 	WatchAdv(userID int64, advDataID int, presents []Present) (bool, error)
+	// UnlockedAdvs returns the activity record stories the user unlocked.
+	UnlockedAdvs(userID int64) (map[int]bool, error)
+	// UnlockAdv unlocks story advDataID for num of item itemID, in one
+	// transaction; ErrNotEnough if the user holds less. It reports false
+	// (and takes nothing) if the story was unlocked already.
+	UnlockAdv(userID int64, advDataID, itemID int, num int64) (bool, error)
 
 	// BoxEvent returns the user's state in box event eventID (zero if
 	// never played).

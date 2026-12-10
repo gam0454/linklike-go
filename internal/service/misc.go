@@ -267,14 +267,36 @@ func (s *ActivityRecordService) NotifyMonthDisplayed(u *userdata.User, req *dto.
 	return nil, nil
 }
 
-// SetWatchableStatus is activity_record/set_watchable_status. Every story
-// is watchable here (get_top says so), so it only reports that.
+// SetWatchableStatus is activity_record/set_watchable_status: u unlocks a
+// Locked story for AdvUnlockItemNum of its key item. A story that is
+// watchable already stays so and takes nothing; one whose previous part is
+// still locked cannot be unlocked. It answers the story's status and how
+// many keys u holds after.
 func (s *ActivityRecordService) SetWatchableStatus(u *userdata.User, req *dto.SetWatchableStatusRequest) (dto.SetWatchableStatusResponse, error) {
 	adv, ok := s.store.AdvDatas.Get(req.AdvDataID)
 	if !ok {
 		return dto.SetWatchableStatusResponse{}, fmt.Errorf("no adv %d: %w", req.AdvDataID, ErrBadRequest)
 	}
-	return dto.SetWatchableStatusResponse{WatchableStatus: enums.AdvWatchableStatusAble, AdvUnlockItemNum: int64(adv.AdvUnlockItemNum)}, nil
+	st, err := s.advState(u)
+	if err != nil {
+		return dto.SetWatchableStatusResponse{}, err
+	}
+	switch s.watchableStatus(adv, st) {
+	case enums.AdvWatchableStatusTargetPartLocked:
+		return dto.SetWatchableStatusResponse{}, fmt.Errorf("adv %d: part %d is locked: %w", adv.ID, adv.AdvUnlockConditionValue, ErrBadRequest)
+	case enums.AdvWatchableStatusLocked:
+		_, err := s.users.UnlockAdv(u.ID, adv.ID, adv.AdvUnlockItemID, int64(adv.AdvUnlockItemNum))
+		if errors.Is(err, userdata.ErrNotEnough) {
+			return dto.SetWatchableStatusResponse{}, fmt.Errorf("adv %d: %d of item %d needed: %w", adv.ID, adv.AdvUnlockItemNum, adv.AdvUnlockItemID, ErrBadRequest)
+		}
+		if err != nil {
+			return dto.SetWatchableStatusResponse{}, err
+		}
+		if st, err = s.advState(u); err != nil {
+			return dto.SetWatchableStatusResponse{}, err
+		}
+	}
+	return dto.SetWatchableStatusResponse{WatchableStatus: s.watchableStatus(adv, st), AdvUnlockItemNum: advUnlockItemNum(adv, st)}, nil
 }
 
 // --- announcements and serial codes ---

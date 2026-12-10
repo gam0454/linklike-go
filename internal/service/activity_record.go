@@ -29,15 +29,56 @@ const advPresentReceiptDays = 30
 // the reward (the official present box's text).
 const advPresentComment = "活動記録の初回閲覧特典です。"
 
+// advState is what a user has done with the activity record stories.
+type advState struct {
+	watched, unlocked map[int]bool
+	items             map[int]int64 // owned, by item id
+}
+
+func (s *ActivityRecordService) advState(u *userdata.User) (advState, error) {
+	st := advState{watched: map[int]bool{}, unlocked: map[int]bool{}, items: map[int]int64{}}
+	if u == nil {
+		return st, nil
+	}
+	var err error
+	if st.watched, err = s.users.WatchedAdvs(u.ID); err != nil {
+		return st, err
+	}
+	if st.unlocked, err = s.users.UnlockedAdvs(u.ID); err != nil {
+		return st, err
+	}
+	st.items, err = ownedItemCounts(s.users, u)
+	return st, err
+}
+
+// watchableStatus is whether a user in state st can watch adv: Target part
+// locked while the part it follows (AdvUnlockConditionValue) cannot be
+// watched, Locked while it needs a key item (AdvUnlockItemID) and was not
+// unlocked, else Able.
+func (s *ActivityRecordService) watchableStatus(adv *gamedata.AdvDatasRecord, st advState) enums.AdvWatchableStatus {
+	return s.watchableStatusDepth(adv, st, 0)
+}
+
+// watchableStatusDepth is watchableStatus; depth bounds the chain of parts
+// in case the master data loops.
+func (s *ActivityRecordService) watchableStatusDepth(adv *gamedata.AdvDatasRecord, st advState, depth int) enums.AdvWatchableStatus {
+	if prev, ok := s.store.AdvDatas.Get(adv.AdvUnlockConditionValue); ok && depth < 64 &&
+		s.watchableStatusDepth(prev, st, depth+1) != enums.AdvWatchableStatusAble {
+		return enums.AdvWatchableStatusTargetPartLocked
+	}
+	if adv.AdvUnlockItemID != 0 && !st.unlocked[adv.ID] {
+		return enums.AdvWatchableStatusLocked
+	}
+	return enums.AdvWatchableStatusAble
+}
+
 // GetTop is activity_record/get_top: every month of stories, with which of
-// them u (if known) has watched and the rewards of the first watch.
+// them u (if known) has watched or can watch and the rewards of the first
+// watch.
 func (s *ActivityRecordService) GetTop(u *userdata.User) (dto.GetTopResponse, error) {
-	watched := map[int]bool{}
-	if u != nil {
-		var err error
-		if watched, err = s.users.WatchedAdvs(u.ID); err != nil {
-			return dto.GetTopResponse{}, err
-		}
+	st, err := s.advState(u)
+	if err != nil {
+		return dto.GetTopResponse{}, err
 	}
 	now := time.Now()
 	out := []dto.ActivityRecordMonthlyInfo{}
@@ -53,7 +94,9 @@ func (s *ActivityRecordService) GetTop(u *userdata.User) (dto.GetTopResponse, er
 		if series.Advs != nil {
 			for _, adv := range series.Advs.Values() {
 				info := adventureInfo(adv)
-				info.IsNotWatched = !watched[adv.ID]
+				info.IsNotWatched = !st.watched[adv.ID]
+				info.WatchableStatus = s.watchableStatus(adv, st)
+				info.AdvUnlockItemNum = advUnlockItemNum(adv, st)
 				info.WatchRewardList = s.watchRewards(adv, now)
 				m.IsMonthlyNotWatched = m.IsMonthlyNotWatched || info.IsNotWatched
 				m.AdvInfoList = append(m.AdvInfoList, info)
@@ -138,6 +181,14 @@ func adventureInfo(adv *gamedata.AdvDatasRecord) dto.AdventureInfo {
 		IsNotWatched:       true,
 		OpenSeasonFanLevel: int64(adv.OpenSeasonFanLevel),
 		WatchRewardList:    []dto.WatchReward{},
-		AdvUnlockItemNum:   int64(adv.AdvUnlockItemNum),
 	}
+}
+
+// advUnlockItemNum is how many of adv's key item the user holds (0 for a
+// story without one); the official server sends 0 to a player without keys.
+func advUnlockItemNum(adv *gamedata.AdvDatasRecord, st advState) int64 {
+	if adv.AdvUnlockItemID == 0 {
+		return 0
+	}
+	return st.items[adv.AdvUnlockItemID]
 }

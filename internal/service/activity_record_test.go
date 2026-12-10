@@ -1,6 +1,8 @@
 package service
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -101,5 +103,81 @@ func TestActivityRecordWatchRewards(t *testing.T) {
 	}
 	if res, err := s.PlayAdvData(nil, &dto.PlayAdvDataRequest{AdvDataID: 201}); err != nil || len(res.WatchRewardList) != 0 {
 		t.Fatalf("anonymous watch = %+v, %v", res, err)
+	}
+}
+
+func TestActivityRecordUnlock(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{User: userdata.User{PlayerID: "ME", DeviceSpecificID: "d1", Name: "Me"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = 1006001
+	store := fanTestStore()
+	store.AdvDatas = gamedata.NewOrderedMap[int, *gamedata.AdvDatasRecord]()
+	se := &gamedata.AdvSeriesRecord{ID: 1, Advs: gamedata.NewOrderedMap[int, *gamedata.AdvDatasRecord]()}
+	// Like series 102001: 1 needs a key, 2 a key after 1, 3 only 2.
+	for _, a := range []*gamedata.AdvDatasRecord{
+		{ID: 1, AdvSeriesID: 1, AdvUnlockItemID: key, AdvUnlockItemNum: 1},
+		{ID: 2, AdvSeriesID: 1, AdvUnlockItemID: key, AdvUnlockItemNum: 1, AdvUnlockConditionValue: 1},
+		{ID: 3, AdvSeriesID: 1, AdvUnlockConditionValue: 2},
+		{ID: 4, AdvSeriesID: 1},
+	} {
+		se.Advs.Put(a.ID, a)
+		store.AdvDatas.Put(a.ID, a)
+	}
+	store.AdvSeries = gamedata.NewOrderedMap[int, *gamedata.AdvSeriesRecord]()
+	store.AdvSeries.Put(1, se)
+	s := NewActivityRecordService(store, users)
+
+	statuses := func() (out []enums.AdvWatchableStatus, keys []int64) {
+		t.Helper()
+		top, err := s.GetTop(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range top.ActivityRecordMonthlyInfoList[0].AdvInfoList {
+			out = append(out, a.WatchableStatus)
+			keys = append(keys, a.AdvUnlockItemNum)
+		}
+		return out, keys
+	}
+	const able, locked, partLocked = enums.AdvWatchableStatusAble, enums.AdvWatchableStatusLocked, enums.AdvWatchableStatusTargetPartLocked
+	if got, keys := statuses(); fmt.Sprint(got) != fmt.Sprint([]enums.AdvWatchableStatus{locked, partLocked, partLocked, able}) || fmt.Sprint(keys) != "[0 0 0 0]" {
+		t.Fatalf("new player = %v keys %v", got, keys)
+	}
+	unlock := func(id int) (dto.SetWatchableStatusResponse, error) {
+		return s.SetWatchableStatus(u, &dto.SetWatchableStatusRequest{AdvDataID: id})
+	}
+	if _, err := unlock(1); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("unlock without a key: %v", err)
+	}
+	if err := users.AddItem(u.ID, &userdata.Item{ID: "k", ItemID: key, Num: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unlock(2); !errors.Is(err, ErrBadRequest) {
+		t.Fatalf("unlock of part 2 before 1: %v", err)
+	}
+	if res, err := unlock(1); err != nil || res != (dto.SetWatchableStatusResponse{WatchableStatus: able, AdvUnlockItemNum: 2}) {
+		t.Fatalf("unlock 1 = %+v, %v", res, err)
+	}
+	if res, err := unlock(1); err != nil || res != (dto.SetWatchableStatusResponse{WatchableStatus: able, AdvUnlockItemNum: 2}) {
+		t.Fatalf("unlock 1 again = %+v, %v (should take nothing)", res, err)
+	}
+	if got, keys := statuses(); fmt.Sprint(got) != fmt.Sprint([]enums.AdvWatchableStatus{able, locked, partLocked, able}) || fmt.Sprint(keys) != "[2 2 0 0]" {
+		t.Fatalf("after unlocking 1 = %v keys %v", got, keys)
+	}
+	if _, err := unlock(2); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := statuses(); fmt.Sprint(got) != fmt.Sprint([]enums.AdvWatchableStatus{able, able, able, able}) {
+		t.Fatalf("after unlocking 2 = %v", got)
+	}
+	if n, _ := itemCount(users, u, key); n != 1 {
+		t.Fatalf("keys left = %d, want 1", n)
 	}
 }

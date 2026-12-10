@@ -67,34 +67,39 @@ func (s *ShopService) CheckPurchase(u *userdata.User, req *dto.ShopCheckPurchase
 	return nil, nil
 }
 
-// storyKeysNeeded is how many of itemID the stories (advdatas.tsv) take to
-// unlock.
-func (s *ShopService) storyKeysNeeded(itemID int) int64 {
+// storyKeysNeeded is how many of itemID the stories (advdatas.tsv) u has
+// not unlocked yet take to unlock.
+func (s *ShopService) storyKeysNeeded(u *userdata.User, itemID int) (int64, error) {
+	unlocked, err := s.users.UnlockedAdvs(u.ID)
+	if err != nil {
+		return 0, err
+	}
 	var n int64
 	for _, adv := range s.store.AdvDatas.Values() {
-		if adv.AdvUnlockItemID == itemID {
+		if adv.AdvUnlockItemID == itemID && !unlocked[adv.ID] {
 			n += int64(adv.AdvUnlockItemNum)
 		}
 	}
-	return n
+	return n, nil
 }
 
 // siscaBuyable is how many more of SIsCa store product r u can buy now
 // (unlimitedBuyable without a limit): a story key as many as the stories
 // need beyond those u holds, others their limit less what u bought this
 // period.
-func (s *ShopService) siscaBuyable(r *gamedata.SIsCaStoreDatasRecord, owned int64, counts map[userdata.ShopExchangeKey]int64, now time.Time) int64 {
+func (s *ShopService) siscaBuyable(u *userdata.User, r *gamedata.SIsCaStoreDatasRecord, owned int64, counts map[userdata.ShopExchangeKey]int64, now time.Time) (int64, error) {
 	switch r.ResetType {
 	case exchangeResetAdvUnlockItem:
-		return max(s.storyKeysNeeded(r.ItemID)-owned, 0)
+		need, err := s.storyKeysNeeded(u, r.ItemID)
+		return max(need-owned, 0), err
 	case exchangeResetMusicUnlockItem:
-		return unlimitedBuyable
+		return unlimitedBuyable, nil
 	}
 	limit := exchangeLimit(r.ResetType, r.LimitNum)
 	if limit == 0 {
-		return unlimitedBuyable
+		return unlimitedBuyable, nil
 	}
-	return remaining(limit, counts[userdata.ShopExchangeKey{ExchangeID: r.ID, Period: exchangePeriod(r.ResetType, now)}])
+	return remaining(limit, counts[userdata.ShopExchangeKey{ExchangeID: r.ID, Period: exchangePeriod(r.ResetType, now)}]), nil
 }
 
 // SiscaStoreGetList lists the SIsCa store products on sale (by order id)
@@ -116,10 +121,14 @@ func (s *ShopService) SiscaStoreGetList(u *userdata.User) (dto.SiscaStoreGetList
 			continue
 		}
 		owned := items[r.ItemID]
+		buyable, err := s.siscaBuyable(u, r, owned, counts, now)
+		if err != nil {
+			return dto.SiscaStoreGetListResponse{}, err
+		}
 		out.ItemList = append(out.ItemList, dto.SiscaStoreItemInfo{
 			SiscaStoreDatasID: r.ID,
 			OwnNum:            owned,
-			BuyableNum:        s.siscaBuyable(r, owned, counts, now),
+			BuyableNum:        buyable,
 			IsSale:            true,
 		})
 	}
@@ -167,7 +176,11 @@ func (s *ShopService) SiscaStoreSetPurchase(u *userdata.User, req *dto.SiscaStor
 	if err != nil {
 		return dto.SiscaStoreSetPurchaseResponse{}, err
 	}
-	if b := s.siscaBuyable(r, owned, counts, now); b != unlimitedBuyable && req.PurchaseNum > b {
+	b, err := s.siscaBuyable(u, r, owned, counts, now)
+	if err != nil {
+		return dto.SiscaStoreSetPurchaseResponse{}, err
+	}
+	if b != unlimitedBuyable && req.PurchaseNum > b {
 		return dto.SiscaStoreSetPurchaseResponse{}, fmt.Errorf("SIsCa store product %d: %d more at most, not %d: %w", r.ID, b, req.PurchaseNum, ErrBadRequest)
 	}
 	g := s.storeGrant(r.ItemType, r.ItemID, int(req.PurchaseNum)*r.ItemNum, fmt.Sprintf("SIsCa store product %d", r.ID))

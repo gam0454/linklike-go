@@ -90,7 +90,12 @@ func NewExchangeService(store *gamedata.Store, users userdata.Store) *ExchangeSe
 
 // itemCounts is how many of each item u holds (unexpired stacks).
 func (s *ExchangeService) itemCounts(u *userdata.User) (map[int]int64, error) {
-	items, err := s.users.Items(u.ID)
+	return ownedItemCounts(s.users, u)
+}
+
+// ownedItemCounts is how many of each item u holds, unexpired.
+func ownedItemCounts(users userdata.Store, u *userdata.User) (map[int]int64, error) {
+	items, err := users.Items(u.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -656,6 +656,13 @@ var migrations = []string{
 		watched_at  INTEGER NOT NULL,
 		PRIMARY KEY (user_id, adv_data_id)
 	);`,
+	// 41: the activity record stories a user has unlocked with a key item.
+	`CREATE TABLE user_adv_unlocks (
+		user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		adv_data_id INTEGER NOT NULL,
+		unlocked_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, adv_data_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
