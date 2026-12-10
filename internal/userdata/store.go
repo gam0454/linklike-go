@@ -1157,6 +1157,13 @@ type Store interface {
 	// whether this was the first time.
 	OpenWithstation(userID int64, liveID string, prize *Present) (bool, error)
 
+	// WatchedAdvs returns the activity record stories the user has watched.
+	WatchedAdvs(userID int64) (map[int]bool, error)
+	// WatchAdv records that the user watched story advDataID and, the first
+	// time only, puts presents in the user's present box. It reports
+	// whether this was the first time.
+	WatchAdv(userID int64, advDataID int, presents []Present) (bool, error)
+
 	// BoxEvent returns the user's state in box event eventID (zero if
 	// never played).
 	BoxEvent(userID int64, eventID int) (*BoxEventState, error)
