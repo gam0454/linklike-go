@@ -232,3 +232,13 @@ const (
 	LiveHoldTypeExtraHolding LiveHoldType = 3
 	LiveHoldTypeEnded        LiveHoldType = 4
 )
+
+// FesliveStreamingType is how a Fes×LIVE is streamed.
+type FesliveStreamingType int
+
+const (
+	FesliveStreamingTypeNone        FesliveStreamingType = 0
+	FesliveStreamingTypeHybrid      FesliveStreamingType = 1
+	FesliveStreamingTypeAlstromeria FesliveStreamingType = 2
+	FesliveStreamingTypeHlsOnly     FesliveStreamingType = 3
+)
