@@ -1,8 +1,10 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -143,13 +145,48 @@ func (s *ArchiveService) archiveOrError(id string) (*gamedata.Archive, error) {
 	return a, nil
 }
 
+// archiveTimelineWindowMS and archiveTimelinePage bound a timeline answer:
+// the official server sends the entries submitted in the second from the
+// requested time (the captures never hold more than 94).
+const (
+	archiveTimelineWindow = time.Second
+	archiveTimelinePage   = 100
+)
+
+// archiveDetail is the captured detail of archive id when it is of kind.
+func (s *ArchiveService) archiveDetail(id, kind string) *gamedata.ArchiveDetail {
+	if d := s.store.ArchiveDetails[id]; d != nil && d.Kind == kind {
+		return d
+	}
+	return nil
+}
+
+// GetWithArchiveData is a With×MEETS archive's data: what the official
+// server sent when it was captured (cmd/archivedetail), else what the
+// archive list has. The title, description and URLs are always the
+// archive's own.
 func (s *ArchiveService) GetWithArchiveData(req *dto.GetWithArchiveDataRequest) (dto.GetWithArchiveDataResponse, error) {
 	a, err := s.archiveOrError(req.ArchivesID)
 	if err != nil {
 		return dto.GetWithArchiveDataResponse{}, err
 	}
+	own := withArchiveData(a)
+	d := s.archiveDetail(a.ArchivesID, "with")
+	if d == nil {
+		return own, nil
+	}
+	// Decode into a fresh value: own's pointers are the archive's own.
+	var resp dto.GetWithArchiveDataResponse
+	if err := json.Unmarshal(d.Data, &resp); err != nil {
+		return dto.GetWithArchiveDataResponse{}, fmt.Errorf("archive %s detail: %w", a.ArchivesID, err)
+	}
+	resp.ArchiveURL, resp.VideoURL, resp.Title, resp.Description = own.ArchiveURL, own.VideoURL, own.Title, own.Description
+	return resp, nil
+}
+
+func withArchiveData(a *gamedata.Archive) dto.GetWithArchiveDataResponse {
 	return dto.GetWithArchiveDataResponse{
-		Timelines:                           []dto.LiveTimeline{},
+		Timelines:                           []json.RawMessage{},
 		GiftPtRankings:                      []dto.LiveGiftPtRankingsGiftPtRankingsInner{},
 		LiveLocationID:                      a.LiveLocationID,
 		CostumeIDs:                          []int{},
@@ -178,25 +215,52 @@ func (s *ArchiveService) GetWithArchiveData(req *dto.GetWithArchiveDataRequest) 
 		Characters:                          []dto.LiveArchiveCharacter{},
 		IsArchivePublished:                  true,
 		Enquetes:                            []dto.WithliveEnquete{},
-	}, nil
+	}
 }
 
-func (s *ArchiveService) WithliveInfo() (dto.ArchiveWithliveInfoResponse, error) {
-	return dto.ArchiveWithliveInfoResponse{
-		Timelines:          []dto.LiveTimeline{},
+// WithliveInfo is the timelines of a With×MEETS archive submitted in the
+// second from timelineUnixtime (the recording start plus the play time),
+// as far as the captures hold them.
+func (s *ArchiveService) WithliveInfo(liveID string, timelineUnixtime int64) (dto.ArchiveWithliveInfoResponse, error) {
+	resp := dto.ArchiveWithliveInfoResponse{
+		Timelines:          []json.RawMessage{},
 		PollingInterval:    1,
 		HasExtraAdmission:  false,
 		IsArchivePublished: true,
-	}, nil
+	}
+	if d := s.archiveDetail(liveID, "with"); d != nil {
+		resp.Timelines = d.Window(time.Unix(timelineUnixtime, 0), archiveTimelineWindow, archiveTimelinePage)
+	}
+	return resp, nil
 }
 
+// GetFesArchiveData is a Fes×LIVE archive's data: what the official server
+// sent when it was captured (cmd/archivedetail), else what the archive list
+// has. The title, description, URLs and the v1.11.0 fields are always the
+// archive's own.
 func (s *ArchiveService) GetFesArchiveData(req *dto.GetFesArchiveDataRequest) (dto.GetFesArchiveDataResponse, error) {
 	a, err := s.archiveOrError(req.ArchivesID)
 	if err != nil {
 		return dto.GetFesArchiveDataResponse{}, err
 	}
+	own := fesArchiveData(a)
+	d := s.archiveDetail(a.ArchivesID, "fes")
+	if d == nil {
+		return own, nil
+	}
+	// Decode into a fresh value: own's pointers are the archive's own.
+	var resp dto.GetFesArchiveDataResponse
+	if err := json.Unmarshal(d.Data, &resp); err != nil {
+		return dto.GetFesArchiveDataResponse{}, fmt.Errorf("archive %s detail: %w", a.ArchivesID, err)
+	}
+	resp.ArchiveURL, resp.VideoURL, resp.Title, resp.Description = own.ArchiveURL, own.VideoURL, own.Title, own.Description
+	resp.LiveTimelineIDs, resp.CharacterIDs = own.LiveTimelineIDs, own.CharacterIDs
+	return resp, nil
+}
+
+func fesArchiveData(a *gamedata.Archive) dto.GetFesArchiveDataResponse {
 	return dto.GetFesArchiveDataResponse{
-		Timelines:              []dto.LiveTimeline{},
+		Timelines:              []json.RawMessage{},
 		GiftPtRankings:         []dto.LiveGiftPtRankingsGiftPtRankingsInner{},
 		LiveLocationID:         a.LiveLocationID,
 		CostumeIDs:             append([]int{}, a.Costumes...),
@@ -229,11 +293,17 @@ func (s *ArchiveService) GetFesArchiveData(req *dto.GetFesArchiveDataRequest) (d
 		},
 		CurrentCameraType: enums.LiveCameraTypeDynamicView,
 		TicketRank:        enums.TicketRankS,
-	}, nil
+	}
 }
 
-func (s *ArchiveService) GetFesTimelineData() (dto.GetFesTimelineDataResponse, error) {
-	return dto.GetFesTimelineDataResponse{Timelines: []dto.LiveTimeline{}, PollingInterval: 1}, nil
+// GetFesTimelineData is the timelines of a Fes×LIVE archive submitted in
+// the second from timeline_unixtime, as far as the captures hold them.
+func (s *ArchiveService) GetFesTimelineData(req *dto.GetFesTimelineDataRequest) (dto.GetFesTimelineDataResponse, error) {
+	resp := dto.GetFesTimelineDataResponse{Timelines: []json.RawMessage{}, PollingInterval: 1}
+	if d := s.archiveDetail(req.ArchivesID, "fes"); d != nil {
+		resp.Timelines = d.Window(time.Unix(req.TimelineUnixtime, 0), archiveTimelineWindow, archiveTimelinePage)
+	}
+	return resp, nil
 }
 
 func (s *ArchiveService) SetFesCamera(req *dto.SetFesCameraRequest) (dto.SetFesCameraResponse, error) {

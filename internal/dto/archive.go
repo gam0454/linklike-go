@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"strings"
 
 	"link-like-lovelive/internal/enums"
@@ -278,7 +279,7 @@ type GetArchiveListResponse struct {
 // GetWithArchiveDataResponse: archive_url and is_horizontal are
 // EmitDefaultValue = False (left out when empty), as on the official server.
 type GetWithArchiveDataResponse struct {
-	Timelines                           []LiveTimeline                          `json:"timelines"`
+	Timelines                           []json.RawMessage                       `json:"timelines"`
 	GiftPtRankings                      []LiveGiftPtRankingsGiftPtRankingsInner `json:"gift_pt_rankings"`
 	LiveLocationID                      int                                     `json:"live_location_id"`
 	CostumeIDs                          []int                                   `json:"costume_ids"`
@@ -311,17 +312,17 @@ type GetWithArchiveDataResponse struct {
 }
 
 type ArchiveWithliveInfoResponse struct {
-	Timelines          []LiveTimeline `json:"timelines"`
-	PollingInterval    int            `json:"polling_interval"`
-	HasExtraAdmission  bool           `json:"has_extra_admission"`
-	IsArchivePublished bool           `json:"is_archive_published"`
+	Timelines          []json.RawMessage `json:"timelines"`
+	PollingInterval    int               `json:"polling_interval"`
+	HasExtraAdmission  bool              `json:"has_extra_admission"`
+	IsArchivePublished bool              `json:"is_archive_published"`
 }
 
 // GetFesArchiveDataResponse: archive_url, enquetes and
 // camera_focus_character_id are EmitDefaultValue = False (left out when
 // empty), as on the official server.
 type GetFesArchiveDataResponse struct {
-	Timelines              []LiveTimeline                           `json:"timelines"`
+	Timelines              []json.RawMessage                        `json:"timelines"`
 	GiftPtRankings         []LiveGiftPtRankingsGiftPtRankingsInner  `json:"gift_pt_rankings"`
 	LiveLocationID         int                                      `json:"live_location_id"`
 	CostumeIDs             []int                                    `json:"costume_ids"`
@@ -352,9 +353,20 @@ type GetFesArchiveDataResponse struct {
 	TicketRank             enums.LiveTicketRank                     `json:"ticket_rank"`
 }
 
+// GetFesTimelineDataRequest asks for the timelines of a second of a Fes×LIVE
+// archive: timeline_unixtime is the recording start plus play_time_second.
+type GetFesTimelineDataRequest struct {
+	ArchivesID       string `json:"archives_id"`
+	PlayTimeSecond   int64  `json:"play_time_second"`
+	TimelineUnixtime int64  `json:"timeline_unixtime"`
+}
+
+// GetFesTimelineDataResponse: timelines, like those of the archive data
+// responses, are LiveTimeline entries kept as the official server sent
+// them.
 type GetFesTimelineDataResponse struct {
-	Timelines       []LiveTimeline `json:"timelines"`
-	PollingInterval int            `json:"polling_interval"`
+	Timelines       []json.RawMessage `json:"timelines"`
+	PollingInterval int               `json:"polling_interval"`
 }
 
 type SetFesCameraResponse struct {

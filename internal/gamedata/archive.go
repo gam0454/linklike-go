@@ -71,6 +71,15 @@ type ArchiveStore struct {
 	Fields  []dto.SortableField
 }
 
+// NewArchiveStore is a store of archives (for tests; the server loads it).
+func NewArchiveStore(list ...*Archive) *ArchiveStore {
+	st := &ArchiveStore{byID: NewOrderedMap[string, *Archive](), List: list}
+	for _, a := range list {
+		st.byID.Put(a.ArchivesID, a)
+	}
+	return st
+}
+
 // Get returns the archive or nil.
 func (a *ArchiveStore) Get(archivesID string) *Archive {
 	v, _ := a.byID.Get(archivesID)
