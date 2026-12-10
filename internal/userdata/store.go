@@ -202,10 +202,10 @@ type ShopExchangeKey struct {
 	Period     string
 }
 
-// ShopPurchase is a purchase in an exchange shop: Spend (item id to count)
-// is taken, Num is added to the times exchange ExchangeID of Shop was
-// bought in Period (none when Shop is 0), which may not pass Limit (0 has
-// none), and Grant is given.
+// ShopPurchase is a purchase in an exchange shop or store: Spend (item id
+// to count) and Jewel and PaidJewel SIsCa are taken, Num is added to the
+// times exchange ExchangeID of Shop was bought in Period (none when Shop
+// is 0), which may not pass Limit (0 has none), and Grant is given.
 type ShopPurchase struct {
 	Shop       int
 	ExchangeID int
@@ -213,6 +213,8 @@ type ShopPurchase struct {
 	Num        int64
 	Limit      int64
 	Spend      map[int]int64
+	Jewel      int64 // SIsCa, free first
+	PaidJewel  int64 // paid SIsCa only
 	Grant      *Grant
 }
 
@@ -901,6 +903,10 @@ type Store interface {
 	// ShopPurchase makes purchase p at once; ErrNotEnough (and nothing
 	// changed) if the user has too few items or it passes its limit.
 	ShopPurchase(userID int64, p *ShopPurchase) error
+	// Birthday returns the birthday the user set (nil if none).
+	Birthday(userID int64) (*time.Time, error)
+	// SetBirthday saves the user's birthday.
+	SetBirthday(userID int64, birthday time.Time) error
 	// GrantRaidRewards marks raid rewards ids received and grants g;
 	// ErrNotEnough (and nothing changed) if one was received already.
 	GrantRaidRewards(userID int64, ids []int, g *Grant) error

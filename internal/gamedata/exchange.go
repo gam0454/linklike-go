@@ -168,3 +168,50 @@ func (s *Store) PetalPrice(rarity int, nth int64) (int, bool) {
 	}
 	return 0, false
 }
+
+// ShopsRecord is shops.tsv: a shop of the shop menu.
+type ShopsRecord struct {
+	ID       int
+	ShopType int
+	Name     string
+	OrderID  int
+}
+
+// SIsCaStoreDatasRecord is siscastoredatas.tsv: ItemNum of ItemID (an
+// enums.ItemType ItemType) sold for Price SIsCa (paid SIsCa only when
+// IsPaidSIsCaOnly is 1), LimitNum times per ResetType period (an
+// enums.ExchangeResetType; 6 limits it to the keys the stories still
+// need).
+type SIsCaStoreDatasRecord struct {
+	ID               int
+	DisplayName      string
+	ItemType         int
+	ItemID           int
+	ItemNum          int
+	Price            int
+	IsPaidSIsCaOnly  int
+	LimitNum         int
+	ResetType        int
+	OrderID          int
+	StartTime        time.Time
+	EndTime          time.Time
+	IsVisibleEndTime int
+}
+
+// Open tells whether r is on sale at now.
+func (r *SIsCaStoreDatasRecord) Open(now time.Time) bool { return openAt(r.StartTime, r.EndTime, now) }
+
+// loadShops reads the shop menu and the SIsCa store, in (OrderID, ID)
+// order.
+func (s *Store) loadShops(dir string) error {
+	var err error
+	if s.Shops, err = LoadMaster[ShopsRecord](dir, "shops.tsv"); err != nil {
+		return err
+	}
+	slices.SortStableFunc(s.Shops, func(a, b ShopsRecord) int { return cmpOrder(a.OrderID, b.OrderID, a.ID, b.ID) })
+	if s.SIsCaStore, err = LoadMaster[SIsCaStoreDatasRecord](dir, "siscastoredatas.tsv"); err != nil {
+		return err
+	}
+	slices.SortStableFunc(s.SIsCaStore, func(a, b SIsCaStoreDatasRecord) int { return cmpOrder(a.OrderID, b.OrderID, a.ID, b.ID) })
+	return nil
+}

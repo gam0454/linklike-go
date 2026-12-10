@@ -74,12 +74,15 @@ type Store struct {
 	RaidRewards            map[int][]RaidRewardsRecord               // by raid event id, in id order
 	RaidRewardDatas        map[int][]RaidRewardDatasRecord           // by raid reward id, in id order
 
-	// Exchange shops (交換所), each in (order id, id) order but the rates.
+	// Exchange shops (交換所) and shops, each in (order id, id) order but the
+	// rates.
 	ItemExchanges              []ItemExchangesRecord
 	GpPrizeExchanges           []GpPrizeExchangesRecord
 	StickerExchanges           []StickerExchangesRecord
 	PetalExchangeRates         []PetalExchangeRatesRecord            // file order
 	LimitBreakMaterialConverts []LimitBreakMaterialConvertRateRecord // in id order
+	Shops                      []ShopsRecord
+	SIsCaStore                 []SIsCaStoreDatasRecord
 
 	// Gacha.
 	GachaSeries         *OrderedMap[int, *GachaSeriesRecord]
@@ -318,6 +321,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if err := s.loadExchanges(masterDir); err != nil {
+		return nil, err
+	}
+	if err := s.loadShops(masterDir); err != nil {
 		return nil, err
 	}
 	if err := s.loadDecks(masterDir); err != nil {

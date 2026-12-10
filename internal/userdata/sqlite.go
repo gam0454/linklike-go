@@ -449,6 +449,9 @@ var migrations = []string{
 		count INTEGER NOT NULL,
 		PRIMARY KEY (user_id, shop, exchange_id, period)
 	);`,
+	// 31: The birthday the user gave the SIsCa shop (Unix ms of its UTC
+	// date; NULL until set).
+	`ALTER TABLE users ADD COLUMN birthday INTEGER;`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -2942,6 +2945,9 @@ func (s *SQLiteStore) ShopPurchase(userID int64, p *ShopPurchase) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := spendJewel(tx, userID, p.Jewel, p.PaidJewel); err != nil {
+		return err
+	}
 	now := time.Now()
 	for _, id := range slices.Sorted(maps.Keys(p.Spend)) {
 		if err := spendItem(tx, userID, id, p.Spend[id], now); err != nil {
@@ -2963,4 +2969,21 @@ func (s *SQLiteStore) ShopPurchase(userID int64, p *ShopPurchase) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+func (s *SQLiteStore) Birthday(userID int64) (*time.Time, error) {
+	var at sql.NullInt64
+	if err := s.db.QueryRow(`SELECT birthday FROM users WHERE id = ?`, userID).Scan(&at); err != nil {
+		return nil, err
+	}
+	if !at.Valid {
+		return nil, nil
+	}
+	t := fromMS(at.Int64).UTC()
+	return &t, nil
+}
+
+func (s *SQLiteStore) SetBirthday(userID int64, birthday time.Time) error {
+	_, err := s.db.Exec(`UPDATE users SET birthday = ? WHERE id = ?`, ms(birthday), userID)
+	return err
 }
