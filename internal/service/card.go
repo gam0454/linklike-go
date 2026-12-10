@@ -56,13 +56,11 @@ func ownedCardData(store *gamedata.Store, users userdata.Store, u *userdata.User
 
 const (
 	cardMaxLimitBreakTimes = 4
-	cardMaxSkillLevel      = 10 // special appeal and skill
 	cardMaxAbilityLevel    = 1
 )
 
 // userCardData combines the master card with the player's copy of it and the
-// player's fan levels with the card's character. School idol stage skill
-// levels are not saved yet: those skills are level 1.
+// player's fan levels with the card's character.
 func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned userdata.Card, fan CharacterFan) dto.UserCardData {
 	maxStyle := store.CardMaxStyleLevel(card)
 	params := store.CardParameters(card, owned.StyleLevel)
@@ -72,8 +70,8 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 	// (type 2) and, from SR up, the ability series in the column the record
 	// calls AttributeID (type 3).
 	skills := []dto.SkillData{
-		{SkillType: enums.SkillTypeSpecialAppeal, CardSkillSeriesID: card.SpecialAppealSeriesID, SkillLevel: 1, MaxSkillLevel: cardMaxSkillLevel},
-		{SkillType: enums.SkillTypeSkill, CardSkillSeriesID: card.SkillSeriesID, SkillLevel: 1, MaxSkillLevel: cardMaxSkillLevel},
+		{SkillType: enums.SkillTypeSpecialAppeal, CardSkillSeriesID: card.SpecialAppealSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSpecialAppeal)), MaxSkillLevel: int64(cardSkillLevelMax(owned))},
+		{SkillType: enums.SkillTypeSkill, CardSkillSeriesID: card.SkillSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSkill)), MaxSkillLevel: int64(cardSkillLevelMax(owned))},
 	}
 	if card.AttributeID != 0 {
 		skills = append(skills, dto.SkillData{SkillType: enums.SkillTypeAbility, CardSkillSeriesID: card.AttributeID, SkillLevel: 1, MaxSkillLevel: cardMaxAbilityLevel})

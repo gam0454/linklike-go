@@ -435,6 +435,10 @@ var migrations = []string{
 		created_at    INTEGER NOT NULL,
 		PRIMARY KEY (user_id, raid_event_id)
 	);`,
+	// 29: School idol stage skill levels of owned cards (special appeal,
+	// skill).
+	`ALTER TABLE user_cards ADD COLUMN special_appeal_level INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE user_cards ADD COLUMN skill_level INTEGER NOT NULL DEFAULT 1;`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -488,6 +492,32 @@ func migrate(db *sql.DB) error {
 		}
 		if err := tx.Commit(); err != nil {
 			return err
+		}
+	}
+	return repairColumns(db)
+}
+
+// columnRepairs are columns a migration gained after some databases had
+// already applied it: those databases lack them although their schema
+// version is current.
+var columnRepairs = []struct{ table, column, definition string }{
+	// The grand prix migration (the one creating user_grand_prix_deck_cards)
+	// gained it later.
+	{"user_rhythm_musics", "learned", "INTEGER NOT NULL DEFAULT 1"},
+}
+
+// repairColumns adds the columnRepairs a database lacks.
+func repairColumns(db *sql.DB) error {
+	for _, r := range columnRepairs {
+		var n int
+		if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info(?) WHERE name = ?`, r.table, r.column).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		if _, err := db.Exec(`ALTER TABLE ` + r.table + ` ADD COLUMN ` + r.column + ` ` + r.definition); err != nil {
+			return fmt.Errorf("repair %s.%s: %w", r.table, r.column, err)
 		}
 	}
 	return nil
@@ -641,7 +671,7 @@ func (s *SQLiteStore) CompletedTutorials(userID int64) ([]int, error) {
 
 func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
 	rows, err := s.db.Query(`SELECT card_uid, card_datas_id, style_level, limit_break_times, created_at,
-		center_skill_level, rhythm_game_skill_level
+		center_skill_level, rhythm_game_skill_level, special_appeal_level, skill_level
 		FROM user_cards WHERE user_id = ? ORDER BY created_at, card_datas_id`, userID)
 	if err != nil {
 		return nil, err
@@ -652,7 +682,7 @@ func (s *SQLiteStore) Cards(userID int64) ([]Card, error) {
 		var c Card
 		var created int64
 		if err := rows.Scan(&c.ID, &c.CardDatasID, &c.StyleLevel, &c.LimitBreakTimes, &created,
-			&c.CenterSkillLevel, &c.RhythmGameSkillLevel); err != nil {
+			&c.CenterSkillLevel, &c.RhythmGameSkillLevel, &c.SpecialAppealLevel, &c.SkillLevel); err != nil {
 			return nil, err
 		}
 		c.CreatedAt = fromMS(created)
@@ -1135,6 +1165,28 @@ func (s *SQLiteStore) SetSkillLevel(userID int64, cardDatasID, skillType, from, 
 	if !ok {
 		return fmt.Errorf("unknown skill type %d", skillType)
 	}
+	return s.raiseCardColumn(userID, cardDatasID, col, from, to, costs)
+}
+
+// cardSkillLevelColumns are the user_cards columns of the school idol
+// stage skill levels, by LevelUpTargetSkillType code.
+var cardSkillLevelColumns = map[int]string{1: "special_appeal_level", 2: "skill_level"}
+
+func (s *SQLiteStore) SetCardSkillLevel(userID int64, cardDatasID, skillType, from, to int, costs map[int]int64) error {
+	col, ok := cardSkillLevelColumns[skillType]
+	if !ok {
+		return fmt.Errorf("unknown skill type %d", skillType)
+	}
+	return s.raiseCardColumn(userID, cardDatasID, col, from, to, costs)
+}
+
+func (s *SQLiteStore) LimitBreakCard(userID int64, cardDatasID, from, to int, costs map[int]int64) error {
+	return s.raiseCardColumn(userID, cardDatasID, "limit_break_times", from, to, costs)
+}
+
+// raiseCardColumn sets column col of the user's card cardDatasID from from
+// to to, spending costs.
+func (s *SQLiteStore) raiseCardColumn(userID int64, cardDatasID int, col string, from, to int, costs map[int]int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -1149,7 +1201,7 @@ func (s *SQLiteStore) SetSkillLevel(userID int64, cardDatasID, skillType, from, 
 		return err
 	}
 	if level != from {
-		return fmt.Errorf("skill level is %d, not %d: %w", level, from, ErrNotEnough)
+		return fmt.Errorf("%s is %d, not %d: %w", col, level, from, ErrNotEnough)
 	}
 	now := time.Now()
 	for _, itemID := range slices.Sorted(maps.Keys(costs)) {

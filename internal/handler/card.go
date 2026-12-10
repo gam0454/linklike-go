@@ -17,6 +17,12 @@ func registerCard(mux *http.ServeMux, store *gamedata.Store, users userdata.Stor
 	mux.HandleFunc("POST /v1/user/card/get_detail", postAs(userRequired, s.GetDetail))
 	mux.HandleFunc("POST /v1/user/card/evolution", postAs(userRequired, s.Evolution))
 	mux.HandleFunc("POST /v1/user/card/rhythm_game_skill_level_up", postAs(userRequired, s.RhythmGameSkillLevelUp))
+	mux.HandleFunc("POST /v1/user/card/check_skill_level_up", postAs(userRequired, s.CheckSkillLevelUp))
+	mux.HandleFunc("POST /v1/user/card/skill_level_up", postAs(userRequired, s.SkillLevelUp))
+	mux.HandleFunc("POST /v1/user/card/check_limit_break", postAs(userRequired, s.CheckLimitBreak))
+	mux.HandleFunc("POST /v1/user/card/limit_break", postAs(userRequired, s.LimitBreak))
+	mux.HandleFunc("POST /v1/user/card/check_evolution", postAs(userRequired, s.CheckEvolution))
+	mux.HandleFunc("POST /v1/user/card/get_detail_rental", postAs(userRequired, s.GetDetailRental))
 	mux.HandleFunc("POST /v1/user/deck/notify_auto_deck", noBodyAs(userRequired, s.NotifyAutoDeck))
 
 	d := service.NewDeckService(store, users, fan)

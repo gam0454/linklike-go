@@ -47,6 +47,9 @@ type Card struct {
 	// Rhythm game skill levels; 0 in a NewUser means 1.
 	CenterSkillLevel     int
 	RhythmGameSkillLevel int
+	// School idol stage skill levels; 0 in a NewUser means 1.
+	SpecialAppealLevel int
+	SkillLevel         int
 }
 
 // Deck is one rhythm game deck. Cards are ordered by SlotNo.
@@ -849,6 +852,14 @@ type Store interface {
 	// and puts presents in the user's present box; ErrNotEnough (and
 	// nothing changed) if they were given already.
 	GrantGrandPrixRewards(userID int64, gpID int, presents []Present) error
+	// SetCardSkillLevel raises the school idol stage skill skillType (1
+	// special appeal, 2 skill) of the user's card cardDatasID from from to
+	// to, spending costs; ErrNotEnough if the level is not from or the items
+	// are too few, ErrNotFound without the card.
+	SetCardSkillLevel(userID int64, cardDatasID, skillType, from, to int, costs map[int]int64) error
+	// LimitBreakCard raises the limit breaks of the user's card cardDatasID
+	// from from to to, spending costs, as SetCardSkillLevel does.
+	LimitBreakCard(userID int64, cardDatasID, from, to int, costs map[int]int64) error
 	// RaidEventUser returns the user's state in raid event eventID (zero if
 	// they have none).
 	RaidEventUser(userID int64, eventID int) (RaidEventUser, error)

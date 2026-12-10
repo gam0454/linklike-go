@@ -274,3 +274,24 @@ func TestSetDeckCards(t *testing.T) {
 		t.Fatalf("deck 2 = %+v", d2)
 	}
 }
+
+// A database that applied the grand prix migration before it gained
+// user_rhythm_musics.learned gets the column when opened.
+func TestRepairColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "user.db")
+	s, err := OpenSQLite(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`ALTER TABLE user_rhythm_musics DROP COLUMN learned`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = OpenSQLite(path); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.RhythmGameMusics(1); err != nil {
+		t.Fatalf("rhythm game musics after repair: %v", err)
+	}
+}

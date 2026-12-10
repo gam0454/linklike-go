@@ -131,8 +131,7 @@ func (s *DeckService) rental(fans map[int]CharacterFan, now time.Time) ([]dto.Re
 		if card == nil {
 			continue
 		}
-		data := userCardData(s.store, card, userdata.Card{CardDatasID: r.CardDatasID, StyleLevel: r.StyleLevel, LimitBreakTimes: r.LimitBreakLevel},
-			fanOf(fans, card.CharactersID))
+		data := userCardData(s.store, card, rentalCard(r), fanOf(fans, card.CharactersID))
 		cards = append(cards, dto.RentalCardData{RentalCardDatasID: id, CardParameters: data.CardParameters, CharacterBonus: data.CharacterBonus})
 	}
 	return decks, cards
