@@ -209,7 +209,9 @@ func (s *RhythmGameService) decks(u *userdata.User, fans map[int]CharacterFan) (
 
 // SetStart starts a live: the song must be one u has learned, with a chart
 // for the difficulty, played with one of u's decks (use_slot_no is the deck
-// number). The live is remembered for set_finish. Stamina is not tracked.
+// number). The live is remembered for set_finish. A rate of
+// consume_stamina_magnification (0-10) spends rate x 10 quest stamina
+// (プレイPt.); too little is a bad request.
 func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSetStartRequest) (*dto.Empty, error) {
 	musics, err := s.musicList(u)
 	if err != nil {
@@ -238,12 +240,35 @@ func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSe
 	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame, req.FriendCardPlayerID, req.FriendCardID); err != nil {
 		return nil, err
 	}
-	return nil, s.users.StartLive(u.ID, &userdata.Live{
+	// The rate's play points are the quest stamina (プレイPt.).
+	var stamina *userdata.Stamina
+	need := int64(mag * rhythmGamePointsPerRate)
+	if need > 0 {
+		now := time.Now()
+		cur, err := currentStamina(s.users, u, now)
+		if err != nil {
+			return nil, err
+		}
+		if cur.Now < need {
+			return nil, fmt.Errorf("rate %d needs %d stamina, u has %d: %w", mag, need, cur.Now, ErrBadRequest)
+		}
+		spent := cur.spent(need, now)
+		stamina = &spent
+	}
+	if err := s.users.StartLive(u.ID, &userdata.Live{
 		MusicID:              req.MusicID,
 		Difficulty:           int(req.MusicScoreDifficulty),
 		DeckNo:               req.UseSlotNo,
 		StaminaMagnification: mag,
 		FriendCardPlayerID:   req.FriendCardPlayerID,
 		FriendCardID:         req.FriendCardID,
-	})
+	}, stamina); err != nil {
+		return nil, err
+	}
+	if need > 0 {
+		if err := addChapterProgress(s.store, s.users, u, chapterConditionUsePlayPoint, need); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }

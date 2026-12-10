@@ -773,7 +773,7 @@ type Store interface {
 
 	// StartLive records l as the user's live in progress, replacing any
 	// unfinished one.
-	StartLive(userID int64, l *Live) error
+	StartLive(userID int64, l *Live, stamina *Stamina) error // stamina: the stamina after the start's cost, or nil
 	// CurrentLive returns the live in progress; ErrNotFound if there is none.
 	CurrentLive(userID int64) (*Live, error)
 	// EndLive forgets the live in progress.

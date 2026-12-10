@@ -219,11 +219,11 @@ func TestLive(t *testing.T) {
 	if _, err := s.CurrentLive(a.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("no live: got %v", err)
 	}
-	if err := s.StartLive(a.ID, &Live{MusicID: 1, Difficulty: 1, DeckNo: 1, StaminaMagnification: 1}); err != nil {
+	if err := s.StartLive(a.ID, &Live{MusicID: 1, Difficulty: 1, DeckNo: 1, StaminaMagnification: 1}, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Starting again replaces the unfinished live.
-	if err := s.StartLive(a.ID, &Live{MusicID: 2, Difficulty: 3, DeckNo: 1, StaminaMagnification: 2}); err != nil {
+	if err := s.StartLive(a.ID, &Live{MusicID: 2, Difficulty: 3, DeckNo: 1, StaminaMagnification: 2}, nil); err != nil {
 		t.Fatal(err)
 	}
 	l, err := s.CurrentLive(a.ID)
