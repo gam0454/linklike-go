@@ -43,7 +43,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerRhythmGame(mux, store, users, fan)
 	registerTutorial(mux, users)
 	registerUser(mux, store, sessions, users)
-	registerWebview(mux)
+	registerWebview(mux, store, users)
 
 	return withUser(sessions, withJSONErrors(mux))
 }
