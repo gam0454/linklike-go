@@ -88,7 +88,7 @@ func parseClock(s string) (clockSetting, bool) {
 // NotifyWallpaperSetting counts the home setting beginner missions: a
 // wallpaper was set (either wallpaper setting is non-empty), the clock is
 // shown, or the clock design (type or color) changed.
-func (s *HomeSettingService) NotifyWallpaperSetting(u *userdata.User, req *dto.NotifyWallpaperSettingRequest) (dto.Empty, error) {
+func (s *HomeSettingService) NotifyWallpaperSetting(u *userdata.User, req *dto.NotifyWallpaperSettingRequest) (*dto.Empty, error) {
 	var conds []enums.MissionConditionType
 	if req.WallpaperDetailSettingInfo != "" || req.WallpaperSimpleSettingInfo != "" {
 		conds = append(conds, enums.MissionConditionHomeWallpaperChange)
@@ -103,10 +103,10 @@ func (s *HomeSettingService) NotifyWallpaperSetting(u *userdata.User, req *dto.N
 	}
 	for _, c := range conds {
 		if err := countMission(s.store, s.users, u, c); err != nil {
-			return dto.Empty{}, err
+			return nil, err
 		}
 	}
-	return dto.Empty{}, nil
+	return nil, nil
 }
 
 // GetWallpaperSetting is u's saved wallpapers and the current one.

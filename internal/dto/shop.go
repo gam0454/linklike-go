@@ -36,7 +36,7 @@ type UserItemInfo struct {
 	UserItemID    string     `json:"user_item_id"`
 	ItemID        int        `json:"item_id"`
 	ItemNum       int        `json:"item_num"`
-	LimitDateTime *time.Time `json:"limit_date_time"`
+	LimitDateTime *time.Time `json:"limit_date_time,omitempty"` // left out when none, as the official server does
 }
 
 type SiscaStoreGetListResponse struct {

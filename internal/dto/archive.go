@@ -275,13 +275,15 @@ type GetArchiveListResponse struct {
 	SortableFields       []SortableField       `json:"sortable_fields"`
 }
 
+// GetWithArchiveDataResponse: archive_url and is_horizontal are
+// EmitDefaultValue = False (left out when empty), as on the official server.
 type GetWithArchiveDataResponse struct {
 	Timelines                           []LiveTimeline                          `json:"timelines"`
 	GiftPtRankings                      []LiveGiftPtRankingsGiftPtRankingsInner `json:"gift_pt_rankings"`
 	LiveLocationID                      int                                     `json:"live_location_id"`
 	CostumeIDs                          []int                                   `json:"costume_ids"`
 	TimelineIDs                         []int64                                 `json:"timeline_ids"`
-	ArchiveURL                          *string                                 `json:"archive_url"`
+	ArchiveURL                          *string                                 `json:"archive_url,omitempty"`
 	VideoURL                            *string                                 `json:"video_url"`
 	Chapters                            []ArchiveWithliveChapter                `json:"chapters"`
 	HasExtra                            bool                                    `json:"has_extra"`
@@ -304,7 +306,7 @@ type GetWithArchiveDataResponse struct {
 	TotalGiftPt                         *string                                 `json:"total_gift_pt"`
 	Characters                          []LiveArchiveCharacter                  `json:"characters"`
 	IsArchivePublished                  bool                                    `json:"is_archive_published"`
-	IsHorizontal                        bool                                    `json:"is_horizontal"`
+	IsHorizontal                        bool                                    `json:"is_horizontal,omitempty"`
 	Enquetes                            []WithliveEnquete                       `json:"enquetes"`
 }
 
@@ -315,6 +317,9 @@ type ArchiveWithliveInfoResponse struct {
 	IsArchivePublished bool           `json:"is_archive_published"`
 }
 
+// GetFesArchiveDataResponse: archive_url, enquetes and
+// camera_focus_character_id are EmitDefaultValue = False (left out when
+// empty), as on the official server.
 type GetFesArchiveDataResponse struct {
 	Timelines              []LiveTimeline                           `json:"timelines"`
 	GiftPtRankings         []LiveGiftPtRankingsGiftPtRankingsInner  `json:"gift_pt_rankings"`
@@ -322,7 +327,7 @@ type GetFesArchiveDataResponse struct {
 	CostumeIDs             []int                                    `json:"costume_ids"`
 	LiveTimelineIDs        []int                                    `json:"live_timeline_ids"` // v1.11.0
 	TimelineIDs            []int64                                  `json:"timeline_ids"`
-	ArchiveURL             *string                                  `json:"archive_url"`
+	ArchiveURL             *string                                  `json:"archive_url,omitempty"`
 	VideoURL               *string                                  `json:"video_url"`
 	Chapters               []ArchiveFesliveChapter                  `json:"chapters"`
 	HasExtraAdmission      bool                                     `json:"has_extra_admission"`
@@ -340,8 +345,8 @@ type GetFesArchiveDataResponse struct {
 	TotalGiftPt            *string                                  `json:"total_gift_pt"`
 	CharacterIDs           []int                                    `json:"character_ids"` // v1.11.0
 	Characters             []LiveArchiveCharacter                   `json:"characters"`
-	Enquetes               []GetFesArchiveDataResponseAllOfEnquetes `json:"enquetes"`
-	CameraFocusCharacterID int                                      `json:"camera_focus_character_id"`
+	Enquetes               []GetFesArchiveDataResponseAllOfEnquetes `json:"enquetes,omitempty"`
+	CameraFocusCharacterID int                                      `json:"camera_focus_character_id,omitempty"`
 	SelectableCameraTypes  []enums.LiveCameraType                   `json:"selectable_camera_types"`
 	CurrentCameraType      enums.LiveCameraType                     `json:"current_camera_type"`
 	TicketRank             enums.LiveTicketRank                     `json:"ticket_rank"`

@@ -128,8 +128,8 @@ type MusicScoreMissionInfo struct {
 	MaxComboAfter                    int                               `json:"max_combo_after"`
 	ComboAchievementStatusBefore     enums.RhythmGameAchievementStatus `json:"combo_achievement_status_before"`
 	ComboAchievementStatusAfter      enums.RhythmGameAchievementStatus `json:"combo_achievement_status_after"`
-	TechnicalScoreBefore             int                               `json:"technical_score_before"`
-	TechnicalScoreAfter              int                               `json:"technical_score_after"`
+	TechnicalScoreBefore             int                               `json:"technical_score_before,omitempty"` // the official server leaves these out
+	TechnicalScoreAfter              int                               `json:"technical_score_after,omitempty"`
 	RewardList                       []RhythmGameReward                `json:"reward_list"`
 }
 

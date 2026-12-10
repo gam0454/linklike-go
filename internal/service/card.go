@@ -362,9 +362,9 @@ func itemCount(users userdata.Store, u *userdata.User, itemID int) (int64, error
 
 // NotifyAutoDeck records that u used the recommended deck (おすすめ編成),
 // counting the missions on it. The response has no body fields.
-func (s *CardService) NotifyAutoDeck(u *userdata.User) (dto.Empty, error) {
+func (s *CardService) NotifyAutoDeck(u *userdata.User) (*dto.Empty, error) {
 	if err := countMission(s.store, s.users, u, enums.MissionConditionUsingAutoOrganization); err != nil {
-		return dto.Empty{}, err
+		return nil, err
 	}
-	return dto.Empty{}, nil
+	return nil, nil
 }

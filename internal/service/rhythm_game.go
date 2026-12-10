@@ -209,35 +209,35 @@ func (s *RhythmGameService) decks(u *userdata.User, fans map[int]CharacterFan) (
 // SetStart starts a live: the song must be one u has learned, with a chart
 // for the difficulty, played with one of u's decks (use_slot_no is the deck
 // number). The live is remembered for set_finish. Stamina is not tracked.
-func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSetStartRequest) (dto.Empty, error) {
+func (s *RhythmGameService) SetStart(u *userdata.User, req *dto.RhythmGameLiveSetStartRequest) (*dto.Empty, error) {
 	musics, err := s.musicList(u)
 	if err != nil {
-		return dto.Empty{}, err
+		return nil, err
 	}
 	if !slices.ContainsFunc(musics, func(m dto.RhythmGameMusic) bool { return m.MusicID == req.MusicID }) {
-		return dto.Empty{}, fmt.Errorf("music %d is not learned: %w", req.MusicID, ErrBadRequest)
+		return nil, fmt.Errorf("music %d is not learned: %w", req.MusicID, ErrBadRequest)
 	}
 	if !req.MusicScoreDifficulty.Valid() {
-		return dto.Empty{}, fmt.Errorf("bad difficulty %d: %w", req.MusicScoreDifficulty, ErrBadRequest)
+		return nil, fmt.Errorf("bad difficulty %d: %w", req.MusicScoreDifficulty, ErrBadRequest)
 	}
 	decks, err := s.users.Decks(u.ID)
 	if err != nil {
-		return dto.Empty{}, err
+		return nil, err
 	}
 	if !slices.ContainsFunc(decks, func(d userdata.Deck) bool { return d.DeckNo == req.UseSlotNo }) {
-		return dto.Empty{}, fmt.Errorf("no deck %d: %w", req.UseSlotNo, ErrBadRequest)
+		return nil, fmt.Errorf("no deck %d: %w", req.UseSlotNo, ErrBadRequest)
 	}
 	mag := 1
 	if req.ConsumeStaminaMagnification != nil {
 		mag = *req.ConsumeStaminaMagnification
 	}
 	if mag < 1 {
-		return dto.Empty{}, fmt.Errorf("bad stamina magnification %d: %w", mag, ErrBadRequest)
+		return nil, fmt.Errorf("bad stamina magnification %d: %w", mag, ErrBadRequest)
 	}
 	if err := checkFollowCard(s.store, s.users, s.fan, u, enums.FollowCardTypeRhythmGame, req.FriendCardPlayerID, req.FriendCardID); err != nil {
-		return dto.Empty{}, err
+		return nil, err
 	}
-	return dto.Empty{}, s.users.StartLive(u.ID, &userdata.Live{
+	return nil, s.users.StartLive(u.ID, &userdata.Live{
 		MusicID:              req.MusicID,
 		Difficulty:           int(req.MusicScoreDifficulty),
 		DeckNo:               req.UseSlotNo,
