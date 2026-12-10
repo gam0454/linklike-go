@@ -19,6 +19,13 @@ var ErrNotFound = errors.New("userdata: not found")
 // the data changed since it was read.
 var ErrNotEnough = errors.New("userdata: not enough items")
 
+// ErrConflict is returned when a record exists already (a player in a
+// circle joining another, an invitation sent twice).
+var ErrConflict = errors.New("userdata: conflict")
+
+// ErrFull is returned when a circle has no room for another member.
+var ErrFull = errors.New("userdata: full")
+
 // User is one player account. A user is identified by the
 // x-device-specific-id header the client sends on every request.
 type User struct {
@@ -1065,7 +1072,147 @@ type Store interface {
 	// eventID, latest first.
 	RaidDreams(eventID int) ([]RaidDream, error)
 
+	// CreateCircle saves new circle c (MemberNum and CreatedAt are
+	// ignored) with leaderID as its leader, drops the leader's circle
+	// invitations and join requests, and posts chat. ErrConflict if the
+	// leader is in a circle already.
+	CreateCircle(c *Circle, leaderID int64, chat *CircleChat) error
+	// Circle returns circle id (ErrNotFound if there is none).
+	Circle(id string) (*Circle, error)
+	// CircleByKey returns the circle whose search key is key (ErrNotFound
+	// if there is none).
+	CircleByKey(key string) (*Circle, error)
+	// Circles returns the circles matching f, the newest first, skipping
+	// offset and at most limit, and how many match in all.
+	Circles(f CircleFilter, offset, limit int) ([]Circle, int, error)
+	// UpdateCircle saves the name, comment, policies and icon of c and
+	// posts chat.
+	UpdateCircle(c *Circle, chat *CircleChat) error
+	// DissolveCircle deletes circle id with its members, invitations and
+	// chats.
+	DissolveCircle(id string) error
+	// UserCircle returns the user's circle membership (ErrNotFound if the
+	// user is in none).
+	UserCircle(userID int64) (*CircleMember, error)
+	// CircleMembers returns the members of circle id, the leader first,
+	// then sub leaders, each in the order they joined.
+	CircleMembers(id string) ([]CircleMember, error)
+	// JoinCircle makes the user a member of circle id, drops the user's
+	// invitations and join requests, and posts chat; ErrConflict if the
+	// user is in a circle already, ErrFull if the circle has max members.
+	JoinCircle(id string, userID int64, max int, chat *CircleChat) error
+	// LeaveCircle takes the user out of their circle and posts chat
+	// (ErrNotFound if the user is in none).
+	LeaveCircle(userID int64, chat *CircleChat) error
+	// SetCirclePositions sets the position of each user (all members of
+	// one circle) and posts chat.
+	SetCirclePositions(positions map[int64]int, chat *CircleChat) error
+	// AddCircleInvitation records invitation or join request id (kind) of
+	// the user to circle circleID; ErrConflict if one exists already.
+	AddCircleInvitation(id, circleID string, userID int64, kind int) error
+	// CircleInvitation returns invitation or join request id (ErrNotFound
+	// if there is none).
+	CircleInvitation(id string) (*CircleInvitation, error)
+	// CircleInvitationOf returns the invitation or join request between
+	// circle circleID and the user (ErrNotFound if there is none).
+	CircleInvitationOf(circleID string, userID int64) (*CircleInvitation, error)
+	// CircleInvitations returns the invitations or join requests (kind) to
+	// circle circleID, oldest first.
+	CircleInvitations(circleID string, kind int) ([]CircleInvitation, error)
+	// UserCircleInvitations returns the invitations or join requests
+	// (kind) of the user, oldest first.
+	UserCircleInvitations(userID int64, kind int) ([]CircleInvitation, error)
+	// DeleteCircleInvitation drops invitation or join request id.
+	DeleteCircleInvitation(id string) error
+	// AddCircleChat posts c, setting its OrderID.
+	AddCircleChat(c *CircleChat) error
+	// CircleChats returns the chats of circle circleID after order
+	// afterOrder, the newest limit of them, in order; only item requests
+	// if itemRequests.
+	CircleChats(circleID string, afterOrder int64, itemRequests bool, limit int) ([]CircleChat, error)
+	// CircleChat returns chat id (ErrNotFound if there is none).
+	CircleChat(id string) (*CircleChat, error)
+	// LatestCircleChat is the order of the last chat of circle circleID
+	// (0 if none).
+	LatestCircleChat(circleID string) (int64, error)
+	// SetCircleReadOrder records the last chat the user read.
+	SetCircleReadOrder(userID int64, order int64) error
+	// DonateCircleItem moves num items of item request chatID's item from
+	// donorID to the requester (adding them to the requester's donations
+	// to show), counting them on the request; ErrNotEnough if the donor
+	// lacks them.
+	DonateCircleItem(chatID string, donorID int64, num int, now time.Time) error
+	// TakeCircleItemResult returns and clears the donations the user
+	// received since last asked (0, 0 if none).
+	TakeCircleItemResult(userID int64) (itemID, num int, err error)
+
 	Close() error
+}
+
+// Circle is a circle (guild); MemberNum counts its members.
+type Circle struct {
+	ID               string
+	SearchKey        string
+	Name             string
+	Comment          string
+	PolicyAction     int
+	PolicyRecruiting int
+	IconParts        string
+	ChatRoomID       string
+	Rank             int
+	CreatedAt        time.Time
+	MemberNum        int
+}
+
+// CircleFilter picks circles: by name (part of it), member count (at
+// most), and policies (each 0 for any).
+type CircleFilter struct {
+	Name             string
+	MaxMembers       int
+	PolicyAction     int
+	PolicyRecruiting int
+}
+
+// CircleMember is a player in a circle.
+type CircleMember struct {
+	CircleID  string
+	User      User
+	Position  int
+	JoinedAt  time.Time
+	ReadOrder int64
+}
+
+// CircleInvitation is a circle's invitation of a player (kind 1) or a
+// player's request to join it (kind 2).
+type CircleInvitation struct {
+	ID       string
+	CircleID string
+	User     User
+	Kind     int
+	At       time.Time
+}
+
+// Circle invitation kinds.
+const (
+	CircleInvite      = 1
+	CircleJoinRequest = 2
+)
+
+// CircleChat is a chat in a circle. UserID is the player it is by or
+// about (PlayerID theirs); item requests ask for ItemNum of ItemID and
+// have been given DonatedNum.
+type CircleChat struct {
+	OrderID    int64
+	ID         string
+	CircleID   string
+	Type       int
+	UserID     int64
+	PlayerID   string
+	Comment    string
+	ItemID     int
+	ItemNum    int
+	DonatedNum int
+	At         time.Time
 }
 
 // Link is another player tied to the user (a follow, friend or friend

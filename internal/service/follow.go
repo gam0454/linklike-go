@@ -264,17 +264,46 @@ func (s *FollowService) SetFollow(u *userdata.User, req *dto.FollowSetFollowRequ
 }
 
 // followCards is the friend_card_list of a live: the friend card of type t
-// of each player u follows, in the order followed. (Circles, whose members
-// would also lend cards, do not exist yet.)
+// of each player u follows, in the order followed, then of the other
+// members of u's circle.
 func followCards(store *gamedata.Store, users userdata.Store, fan *FanLevelService, u *userdata.User, t enums.FollowCardType) ([]dto.FollowCardInfo, error) {
 	p := NewProfileService(store, users, fan)
 	links, err := users.Follows(u.ID)
 	if err != nil {
 		return nil, err
 	}
-	out := []dto.FollowCardInfo{}
+	type lender struct {
+		user   *userdata.User
+		status enums.FollowFriendStatus
+	}
+	lenders := make([]lender, 0, len(links))
+	at := map[int64]int{}
 	for i := range links {
-		f := &links[i].User
+		at[links[i].User.ID] = len(lenders)
+		lenders = append(lenders, lender{&links[i].User, enums.FollowFriendStatusFollow})
+	}
+	if m, err := users.UserCircle(u.ID); err == nil {
+		members, err := users.CircleMembers(m.CircleID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range members {
+			id := members[i].User.ID
+			if id == u.ID {
+				continue
+			}
+			if j, ok := at[id]; ok {
+				lenders[j].status = enums.FollowFriendStatusFollowAndCircleFriend
+				continue
+			}
+			lenders = append(lenders, lender{&members[i].User, enums.FollowFriendStatusCircleFriend})
+		}
+	} else if !errors.Is(err, userdata.ErrNotFound) {
+		return nil, err
+	}
+	out := []dto.FollowCardInfo{}
+	for _, l := range lenders {
+		f := l.user
 		sum, err := p.summary(f, true)
 		if err != nil {
 			return nil, err
@@ -289,7 +318,7 @@ func followCards(store *gamedata.Store, users userdata.Store, fan *FanLevelServi
 				Name:                 f.Name,
 				FanLevel:             sum.FanLevel,
 				ProfileIconPartsInfo: sum.IconParts,
-				FriendStatus:         enums.FollowFriendStatusFollow,
+				FriendStatus:         l.status,
 				FriendCardInfo:       &card,
 			})
 		}

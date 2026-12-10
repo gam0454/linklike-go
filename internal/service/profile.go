@@ -49,7 +49,7 @@ func (s *ProfileService) GetInfo(u *userdata.User, req *dto.ProfileGetInfoReques
 		ProfileInfo:         info,
 		IsOwn:               u != nil && u.ID == target.ID,
 		FriendRequestStatus: enums.FriendRequestStatusNotRequested,
-		CircleInviteStatus:  enums.CircleInviteStatusNotInvited, // no circles yet
+		CircleInviteStatus:  enums.CircleInviteStatusNotInvited,
 		FollowStatus:        enums.FollowStatusNotFollowing,
 	}
 	if u == nil || out.IsOwn {
@@ -59,6 +59,9 @@ func (s *ProfileService) GetInfo(u *userdata.User, req *dto.ProfileGetInfoReques
 		return dto.ProfileGetInfoResponse{}, err
 	}
 	if out.FriendRequestStatus, err = friendRequestStatus(s.users, u, target); err != nil {
+		return dto.ProfileGetInfoResponse{}, err
+	}
+	if out.CircleInviteStatus, err = circleInviteStatus(s.users, u, target); err != nil {
 		return dto.ProfileGetInfoResponse{}, err
 	}
 	following, _, err := s.users.FollowState(u.ID, target.ID)
@@ -100,6 +103,10 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 	if err != nil {
 		return dto.ProfileInfo{}, err
 	}
+	guildKey, guildName, err := circleOf(s.users, u)
+	if err != nil {
+		return dto.ProfileInfo{}, err
+	}
 	var birthday time.Time // the zero time, 0001-01-01T00:00:00Z, when unset
 	if b, err := s.users.Birthday(u.ID); err != nil {
 		return dto.ProfileInfo{}, err
@@ -132,6 +139,8 @@ func (s *ProfileService) profileInfo(u *userdata.User) (dto.ProfileInfo, error) 
 		PlayerID:                        u.PlayerID,
 		Comment:                         u.Comment,
 		LastLoginDate:                   u.LastLoginAt,
+		SearchGuildKey:                  guildKey,
+		GuildName:                       guildName,
 		StickerNum:                      int64(len(stickers)),
 		CardNum:                         int64(len(cards)),
 		FriendMaxNum:                    profileFriendMaxNum,

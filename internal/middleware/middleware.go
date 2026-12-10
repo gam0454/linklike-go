@@ -27,7 +27,7 @@ type Config struct {
 }
 
 const (
-	launcherInfo = `{"quest_live_status":1,"archive_status":1,"activity_status":1,"gacha_status":1,"mission_status":1,"present_box_status":1,"shop_status":1,"sisca_store_status":1,"collection_status":1,"sticker_status":1,"comic_status":1,"circle_status":0,"information_status":1,"friend_status":1,"train_status":1,"deck_status":1,"school_idol_show_status":1}`
+	launcherInfo = `{"quest_live_status":1,"archive_status":1,"activity_status":1,"gacha_status":1,"mission_status":1,"present_box_status":1,"shop_status":1,"sisca_store_status":1,"collection_status":1,"sticker_status":1,"comic_status":1,"circle_status":1,"information_status":1,"friend_status":1,"train_status":1,"deck_status":1,"school_idol_show_status":1}`
 	userStamina  = `{"stamina_now":100,"stamina_max":100,"stamina_recovery_time":"2026-04-07T17:43:52.923171026Z"}`
 )
 

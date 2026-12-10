@@ -564,6 +564,54 @@ var migrations = []string{
 		user_id INTEGER PRIMARY KEY REFERENCES users(id),
 		received_order INTEGER NOT NULL
 	);`,
+	// 37: Circles, their members (one circle per player; the item
+	// donations received but not yet shown and the last chat read),
+	// invitations and join requests, and chats (order_id is the chat's
+	// order; item requests count the items donated).
+	`CREATE TABLE circles (
+		id TEXT PRIMARY KEY,
+		search_key TEXT NOT NULL UNIQUE,
+		name TEXT NOT NULL,
+		comment TEXT NOT NULL,
+		policy_action INTEGER NOT NULL,
+		policy_recruiting INTEGER NOT NULL,
+		icon_parts TEXT NOT NULL,
+		chat_room_id TEXT NOT NULL,
+		rank INTEGER NOT NULL DEFAULT 1,
+		created_at INTEGER NOT NULL
+	);
+	CREATE TABLE circle_members (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id),
+		circle_id TEXT NOT NULL REFERENCES circles(id),
+		position INTEGER NOT NULL,
+		joined_at INTEGER NOT NULL,
+		read_order_id INTEGER NOT NULL DEFAULT 0,
+		result_item_id INTEGER NOT NULL DEFAULT 0,
+		result_item_num INTEGER NOT NULL DEFAULT 0
+	);
+	CREATE INDEX circle_members_circle ON circle_members (circle_id);
+	CREATE TABLE circle_invitations (
+		id TEXT PRIMARY KEY,
+		circle_id TEXT NOT NULL REFERENCES circles(id),
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		kind INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		UNIQUE (circle_id, user_id)
+	);
+	CREATE INDEX circle_invitations_user ON circle_invitations (user_id);
+	CREATE TABLE circle_chats (
+		order_id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id TEXT NOT NULL UNIQUE,
+		circle_id TEXT NOT NULL REFERENCES circles(id),
+		chat_type INTEGER NOT NULL,
+		user_id INTEGER NOT NULL,
+		comment TEXT NOT NULL,
+		item_id INTEGER NOT NULL DEFAULT 0,
+		item_num INTEGER NOT NULL DEFAULT 0,
+		donated_num INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL
+	);
+	CREATE INDEX circle_chats_circle ON circle_chats (circle_id, order_id);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix

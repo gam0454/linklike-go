@@ -28,6 +28,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerMission(mux, store, users)
 	registerOutQuestLive(mux, store, users, fan)
 	registerChapter(mux, store, users)
+	registerCircle(mux, store, users, profiles)
 	registerCollection(mux, store, users)
 	registerFollow(mux, store, users, profiles)
 	registerFriend(mux, users, profiles)
