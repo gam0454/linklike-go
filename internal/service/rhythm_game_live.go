@@ -223,9 +223,8 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		return resp, err
 	}
 
-	if rewards == nil {
-		rewards = []dto.RhythmGameReward{}
-	}
+	// rewards stays nil (null) when no grade was reached: the official
+	// results without a new grade send reward_list null.
 	return dto.RhythmGameLiveSetFinishResponse{
 		MusicMasteryLevelResult: dto.MusicMasteryLevelResultInfo{
 			MusicID:               live.MusicID,
