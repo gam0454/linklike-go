@@ -13,16 +13,24 @@ import (
 	"link-like-lovelive/internal/util"
 )
 
-// What a new account starts with. These reproduce what the server used to
-// hard-code for everyone.
+// What a new account starts with. Like an official new account: no
+// SIsCa, every member at fan level 1 (the fan_level header is their sum)
+// and one untrained starter card each.
 const (
-	defaultName            = "そよ"
-	defaultComment         = "よろしくお願いします！"
-	defaultFanLevel        = 1111
-	defaultJewel           = 111111111
-	defaultLimitBreakTimes = 4
-	defaultDeckName        = "デッキ1"
+	defaultName     = "そよ"
+	defaultComment  = "よろしくお願いします！"
+	defaultDeckName = "デッキ1"
 )
+
+// starterCards are the cards an official new account starts with: 102期
+// get レインボーシフォン, the other members ノヴァホワイト (an official
+// account's first fan point history and card list).
+var starterCards = []int{
+	10213030, 10223030, 10233030,
+	10313050, 10323050, 10333050,
+	10413030, 10423030, 10433030,
+	10513010, 10523010,
+}
 
 // defaultDeckCards fills deck 1 (slot 1..6) of a new account.
 var defaultDeckCards = []int{10413030, 10423030, 10433030, 10313050, 10323050, 10333050}
@@ -103,17 +111,21 @@ func (s *SessionService) Create(deviceID, playerID string) (*userdata.User, erro
 }
 
 func (s *SessionService) newUser(deviceID string) *userdata.NewUser {
-	base := s.store.BaseCards()
-	cards := make([]userdata.Card, 0, len(base))
-	for _, c := range base {
-		if !s.store.IsMemberCard(c) {
+	var cards []userdata.Card
+	members := map[int]bool{}
+	for _, id := range starterCards {
+		c := s.store.CardData(id)
+		if c == nil || !s.store.IsMemberCard(c) {
 			continue
 		}
-		cards = append(cards, userdata.Card{
-			CardDatasID:     c.ID,
-			StyleLevel:      c.Style,
-			LimitBreakTimes: defaultLimitBreakTimes,
-		})
+		members[c.CharactersID] = true
+		// Untrained: style level 1, never limit broken, skills at level 1.
+		cards = append(cards, userdata.Card{CardDatasID: id, StyleLevel: 1})
+	}
+	// Each starter card records its first-obtain fan points, as officially.
+	g := &userdata.Grant{Cards: cards}
+	if len(cards) > 0 {
+		addObtainFanPoints(s.store, g, time.Now())
 	}
 	deck := userdata.Deck{DeckNo: 1, DeckID: util.NewUUID(), Name: defaultDeckName}
 	for i, id := range defaultDeckCards {
@@ -124,13 +136,11 @@ func (s *SessionService) newUser(deviceID string) *userdata.NewUser {
 			DeviceSpecificID: deviceID,
 			Name:             defaultName,
 			Comment:          defaultComment,
-			FanLevel:         defaultFanLevel,
-			JewelFree:        defaultJewel,
-			JewelPaidApple:   defaultJewel,
-			JewelPaidGoogle:  defaultJewel,
+			FanLevel:         len(members),
 		},
-		Cards: cards,
-		Decks: []userdata.Deck{deck},
+		Cards:     cards,
+		Decks:     []userdata.Deck{deck},
+		FanPoints: g.FanPoints,
 	}
 }
 

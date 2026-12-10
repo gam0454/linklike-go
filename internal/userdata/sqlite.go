@@ -847,6 +847,12 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 		}
 	}
 
+	for i := range nu.FanPoints {
+		if err := addFanPoint(tx, u.ID, &nu.FanPoints[i]); err != nil {
+			return nil, err
+		}
+	}
+
 	for _, d := range nu.Decks {
 		if _, err := tx.Exec(`INSERT INTO user_decks (user_id, deck_no, deck_id, name) VALUES (?, ?, ?, ?)`,
 			u.ID, d.DeckNo, d.DeckID, d.Name); err != nil {

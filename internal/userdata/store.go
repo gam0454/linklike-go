@@ -598,9 +598,10 @@ type IconFrame struct {
 
 // NewUser is everything a freshly created account starts with.
 type NewUser struct {
-	User  User // ID, CreatedAt and LastLoginAt are filled in by CreateUser
-	Cards []Card
-	Decks []Deck
+	User      User // ID, CreatedAt and LastLoginAt are filled in by CreateUser
+	Cards     []Card
+	Decks     []Deck
+	FanPoints []FanPoint
 }
 
 // Store is the user data storage. Implementations must be safe for
