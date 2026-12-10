@@ -26,9 +26,11 @@ import (
 //
 // (rates in 1/10000). A series' best point of the day counts; at the end
 // of each game day the players are ranked by the sum of their three bests
-// and get a ranking score by rank (grandprixdailypoints.tsv), never less
-// than 90% of the day before once they have played. The ranking scores
-// add up to the personal total, whose rank gives the rewards when the
+// and get a ranking score by rank (grandprixdailypoints.tsv). From 105期
+// a day's score is never less than a share of the day before's once they
+// have played (gpGuaranteeRate); before it a series' best of a day is
+// never less than its safety points (セーフティPt., gpSafetyRate). The
+// ranking scores add up to the personal total, whose rank gives the rewards when the
 // grand prix ends.
 const (
 	questTypeGrandPrix = 6
@@ -43,9 +45,9 @@ const (
 	// gpPointDivisor divides score × rates into points.
 	gpPointDivisor = 1000
 
-	// gpGuaranteeRate is the least ranking score of a day, in percent of
-	// the day before's.
-	gpGuaranteeRate = 90
+	// gpSafetyRate is a series' safety points before 105期: in percent of
+	// the best single play of the series so far.
+	gpSafetyRate = 80
 
 	gpRewardPersonal = 1 // grandprixrewards.tsv grand_prix_reward_type
 
@@ -130,6 +132,7 @@ type gpState struct {
 	user   int64
 	now    time.Time
 	today  string
+	safety bool // the series' bests of finished days get safety points
 }
 
 func (s *QuestService) gpState(u *userdata.User, gp *gamedata.GrandPrixRecord, now time.Time) (*gpState, error) {
@@ -146,7 +149,8 @@ func (s *QuestService) gpState(u *userdata.User, gp *gamedata.GrandPrixRecord, n
 	if err != nil {
 		return nil, err
 	}
-	return &gpState{gp: gp, series: series, days: days, stages: stages, user: u.ID, now: now, today: gameDayOf(now)}, nil
+	return &gpState{gp: gp, series: series, days: days, stages: stages, user: u.ID, now: now, today: gameDayOf(now),
+		safety: s.safetyPoints(gp)}, nil
 }
 
 // day is player userID's record of series seriesID on game day day.
@@ -161,11 +165,35 @@ func (g *gpState) day(userID int64, seriesID int, day string) userdata.GrandPrix
 
 // totals is every player's sum of best points on day (players who
 // earned points only), or of series seriesID's best when it is not 0.
+// With safety points a finished day's best of a series is at least
+// gpSafetyRate% of the player's best play of the series up to that day,
+// played that day or not.
 func (g *gpState) totals(day string, seriesID int) map[int64]int64 {
-	out := map[int64]int64{}
+	type key struct {
+		user   int64
+		series int
+	}
+	bests, safety := map[key]int64{}, map[key]int64{}
+	finished := day < g.today || !g.now.Before(g.gp.EndTime)
 	for _, d := range g.days {
-		if d.Day == day && (seriesID == 0 || d.SeriesID == seriesID) && d.BestPoint > 0 {
-			out[d.UserID] += d.BestPoint
+		if seriesID != 0 && d.SeriesID != seriesID || d.BestPoint <= 0 {
+			continue
+		}
+		k := key{d.UserID, d.SeriesID}
+		if d.Day == day {
+			bests[k] = d.BestPoint
+		}
+		if g.safety && finished && d.Day <= day {
+			safety[k] = max(safety[k], d.BestPoint*gpSafetyRate/100)
+		}
+	}
+	for k, p := range safety {
+		bests[k] = max(bests[k], p)
+	}
+	out := map[int64]int64{}
+	for k, p := range bests {
+		if p > 0 {
+			out[k.user] += p
 		}
 	}
 	return out
@@ -214,6 +242,31 @@ func (s *QuestService) rankingScore(rank, players int) int64 {
 	return 0
 }
 
+// The grand prix rules by when they were held (JST): セーフティPt. until
+// 104期, then a ranking score floor of 75% of the day before, 90% from
+// July 2025.
+var (
+	gpTerm105Start   = time.Date(2025, 4, 1, 0, 0, 0, 0, gameDayZone)
+	gpGuarantee90For = time.Date(2025, 7, 1, 0, 0, 0, 0, gameDayZone)
+)
+
+// gpGuaranteeRate is the least ranking score of a day of g, in percent of
+// the day before's (0: none).
+func (s *QuestService) gpGuaranteeRate(g *gpState) int64 {
+	switch held := s.store.GrandPrixHeldAt(g.gp); {
+	case held.Before(gpTerm105Start):
+		return 0
+	case held.Before(gpGuarantee90For):
+		return 75
+	}
+	return 90
+}
+
+// safetyPoints tells whether gp pays safety points (before 105期).
+func (s *QuestService) safetyPoints(gp *gamedata.GrandPrixRecord) bool {
+	return s.store.GrandPrixHeldAt(gp).Before(gpTerm105Start)
+}
+
 // gpDayScore is a player's ranking score of one finished game day.
 type gpDayScore struct {
 	day       string
@@ -238,6 +291,7 @@ func (s *QuestService) dayScores(g *gpState, userID int64) []gpDayScore {
 	var out []gpDayScore
 	var prev int64
 	played := false
+	rate := s.gpGuaranteeRate(g)
 	for _, day := range g.finishedDays() {
 		rank, players := rankIn(g.totals(day, 0), userID)
 		score := s.rankingScore(rank, players)
@@ -246,7 +300,7 @@ func (s *QuestService) dayScores(g *gpState, userID int64) []gpDayScore {
 			continue
 		}
 		e := gpDayScore{day: day, score: score}
-		if least := prev * gpGuaranteeRate / 100; score < least {
+		if least := prev * rate / 100; score < least {
 			e.score, e.guarantee = least, true
 		}
 		prev = e.score

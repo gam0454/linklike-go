@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"maps"
 	"testing"
 	"time"
 
@@ -206,5 +207,65 @@ func TestGrandPrixRates(t *testing.T) {
 		if got := q.rankingScore(c.rank, c.players); got != c.want {
 			t.Errorf("rank %d of %d: %d, want %d", c.rank, c.players, got, c.want)
 		}
+	}
+}
+
+// The ranking score floor and safety points follow when a grand prix was
+// held, even when it is replayed now.
+func TestGrandPrixRulesByTerm(t *testing.T) {
+	q, _, _, _ := gpTest(t)
+	for _, c := range []struct {
+		held   time.Time
+		rate   int64
+		safety bool
+	}{
+		{time.Date(2025, 3, 11, 12, 0, 0, 0, gameDayZone), 0, true},
+		{time.Date(2025, 4, 11, 12, 0, 0, 0, gameDayZone), 75, false},
+		{time.Date(2025, 6, 15, 12, 0, 0, 0, gameDayZone), 75, false},
+		{time.Date(2025, 7, 10, 12, 0, 0, 0, gameDayZone), 90, false},
+	} {
+		gp := &gamedata.GrandPrixRecord{ID: 901, StartTime: c.held, EndTime: c.held.Add(5 * 24 * time.Hour)}
+		q.store.GrandPrix.Put(901, gp)
+		q.store.GrandPrixShifts = nil
+		if err := q.store.ReplayGrandPrix(901, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		g := &gpState{gp: gp}
+		if got := q.gpGuaranteeRate(g); got != c.rate || q.safetyPoints(gp) != c.safety || gp.StartTime.Equal(c.held) {
+			t.Fatalf("held %v: rate %d, safety %v, start %v", c.held, got, q.safetyPoints(gp), gp.StartTime)
+		}
+	}
+}
+
+// Safety points: a finished day's series best is at least 80% of the
+// player's best play of the series so far, also on a day not played.
+func TestGrandPrixSafetyPoints(t *testing.T) {
+	gp := &gamedata.GrandPrixRecord{ID: 1, EndTime: time.Now().Add(time.Hour)}
+	g := &gpState{gp: gp, now: time.Now(), today: "2024-01-05", safety: true, days: []userdata.GrandPrixQuestDay{
+		{UserID: 1, SeriesID: 1, Day: "2024-01-01", BestPoint: 1000},
+		{UserID: 1, SeriesID: 2, Day: "2024-01-01", BestPoint: 500},
+		{UserID: 1, SeriesID: 1, Day: "2024-01-02", BestPoint: 300},
+		{UserID: 1, SeriesID: 1, Day: "2024-01-04", BestPoint: 900},
+		{UserID: 2, SeriesID: 1, Day: "2024-01-02", BestPoint: 100},
+		{UserID: 1, SeriesID: 1, Day: "2024-01-05", BestPoint: 10},
+	}}
+	for _, c := range []struct {
+		day    string
+		series int
+		want   map[int64]int64
+	}{
+		{"2024-01-01", 0, map[int64]int64{1: 1500}},
+		{"2024-01-02", 0, map[int64]int64{1: 800 + 400, 2: 100}},
+		{"2024-01-03", 1, map[int64]int64{1: 800, 2: 80}},
+		{"2024-01-04", 0, map[int64]int64{1: 900 + 400, 2: 80}},
+		{"2024-01-05", 0, map[int64]int64{1: 10}}, // today: not finished
+	} {
+		if got := g.totals(c.day, c.series); !maps.Equal(got, c.want) {
+			t.Fatalf("%s series %d: %v, want %v", c.day, c.series, got, c.want)
+		}
+	}
+	g.safety = false
+	if got := g.totals("2024-01-03", 0); len(got) != 0 {
+		t.Fatalf("without safety points: %v", got)
 	}
 }

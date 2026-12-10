@@ -204,6 +204,12 @@ func (s *Store) GrandPrixQuestSeriesByID(seriesID int) *GrandPrixQuestSeriesReco
 	return nil
 }
 
+// GrandPrixHeldAt is when grand prix gp first started, before any
+// ReplayGrandPrix: its rules follow the time it was held.
+func (s *Store) GrandPrixHeldAt(gp *GrandPrixRecord) time.Time {
+	return gp.StartTime.Add(-s.GrandPrixShifts[gp.ID])
+}
+
 // ReplayGrandPrix moves grand prix id (its notice, play and series
 // periods and its stages' release conditions) by whole days so that it
 // started within the day before now: a grand prix that ended long ago is
@@ -221,6 +227,10 @@ func (s *Store) ReplayGrandPrix(id int, now time.Time) error {
 		days-- // round down: starts before now
 	}
 	shift := time.Duration(days) * 24 * time.Hour
+	if s.GrandPrixShifts == nil {
+		s.GrandPrixShifts = map[int]time.Duration{}
+	}
+	s.GrandPrixShifts[id] += shift
 	gp.InfoStartTime, gp.InfoEndTime = gp.InfoStartTime.Add(shift), gp.InfoEndTime.Add(shift)
 	gp.StartTime, gp.EndTime = gp.StartTime.Add(shift), gp.EndTime.Add(shift)
 	for i := range s.GrandPrixQuestSeries[id] {
