@@ -59,14 +59,15 @@ func (s *PresentBoxService) GetList(u *userdata.User, req *dto.PresentBoxGetList
 }
 
 func (s *PresentBoxService) presentItem(p *userdata.Present) dto.PresentItem {
-	name := ""
-	if it, ok := s.store.Items.Get(p.ItemID); ok {
+	name := p.Name
+	if it, ok := s.store.Items.Get(p.ItemID); ok && name == "" {
 		name = it.Name
 	}
 	return dto.PresentItem{
 		DPresentBoxesID:  p.ID,
 		ItemType:         enums.ItemType(p.ItemType),
 		ItemID:           p.ItemID,
+		LiveID:           p.LiveID,
 		Name:             name,
 		Comment:          p.Comment,
 		Num:              p.Num,
@@ -137,7 +138,9 @@ func (s *PresentBoxService) SetItem(u *userdata.User, req *dto.PresentBoxSetItem
 // SetItemAll receives every present on page `page` (as get_list pages
 // them; 0 is taken as 1) like SetItem. A present that has a life time is
 // left in the box and listed as excluded only when is_receive_with_expire
-// is false. result is success when at least one present was received.
+// is false; a With×STATION prize always is, without its name (as the
+// official server lists it). result is success when at least one present
+// was received.
 func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetItemAllRequest) (dto.PresentBoxSetItemAllResponse, error) {
 	page := max(req.Page, 1)
 	presents, err := s.users.Presents(u.ID, (page-1)*presentPageSize, presentPageSize)
@@ -153,6 +156,11 @@ func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetI
 	now := time.Now()
 	for _, p := range presents {
 		item := s.presentItem(&p)
+		if p.LiveID != "" {
+			item.Name = ""
+			resp.ReceiptExcludeItems = append(resp.ReceiptExcludeItems, item)
+			continue
+		}
 		if req.IsReceiveWithExpire != nil && !*req.IsReceiveWithExpire && enums.LifeTimeType(p.LifeTimeType) != enums.LifeTimeTypeIndefinite {
 			resp.ReceiptExcludeItems = append(resp.ReceiptExcludeItems, item)
 			continue
@@ -177,6 +185,9 @@ func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetI
 func (s *PresentBoxService) receive(u *userdata.User, p *userdata.Present, now time.Time) (bool, error) {
 	g := &userdata.Grant{}
 	switch t := enums.ItemType(p.ItemType); {
+	case p.LiveID != "":
+		log.Printf("present %s: a With×STATION prize is taken with withstation/set_star", p.ID)
+		return false, nil
 	case p.ItemID == freeSiscaItemID:
 		g.JewelFree = int64(p.Num)
 	case t == enums.ItemTypeSticker:

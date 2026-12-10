@@ -7,20 +7,31 @@ import (
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
+	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
 )
 
-type ArchiveService struct{ store *gamedata.Store }
+type ArchiveService struct {
+	store        *gamedata.Store
+	withstations *WithstationService
+}
 
-func NewArchiveService(store *gamedata.Store) *ArchiveService { return &ArchiveService{store: store} }
+func NewArchiveService(store *gamedata.Store, withstations *WithstationService) *ArchiveService {
+	return &ArchiveService{store: store, withstations: withstations}
+}
 
-func (s *ArchiveService) GetHome() (dto.GetHomeResponse, error) {
+// GetHome lists the With×STATIONs u has not opened yet.
+func (s *ArchiveService) GetHome(u *userdata.User) (dto.GetHomeResponse, error) {
+	ws, err := s.withstations.HomeList(u)
+	if err != nil {
+		return dto.GetHomeResponse{}, err
+	}
 	return dto.GetHomeResponse{
 		FavoriteChannelList:  []dto.FavoriteChannel{},
 		LiveArchiveList:      []dto.LiveInfo{},
 		TrailerArchiveList:   []dto.LiveInfo{},
 		RecommendArchiveList: []dto.LiveInfo{},
-		WithStationList:      []dto.LiveInfoWithstation{},
+		WithStationList:      ws,
 		MusicVideoList:       []dto.LiveInfoMusicvideo{},
 	}, nil
 }

@@ -639,6 +639,16 @@ var migrations = []string{
 		reward_id INTEGER NOT NULL,
 		PRIMARY KEY (user_id, event_id, seq)
 	);`,
+	// With×STATION prizes: a present tied to a live, with its own name;
+	// the With×STATIONs a user has opened.
+	`ALTER TABLE user_presents ADD COLUMN live_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE user_presents ADD COLUMN name TEXT NOT NULL DEFAULT '';
+	CREATE TABLE user_withstations (
+		user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		live_id   TEXT    NOT NULL,
+		opened_at INTEGER NOT NULL,
+		PRIMARY KEY (user_id, live_id)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1000,11 +1010,15 @@ func (s *SQLiteStore) UpdateMyDesign(userID int64, d *MyDesign) error {
 }
 
 func (s *SQLiteStore) AddFanPoint(userID int64, p *FanPoint) error {
+	return addFanPoint(s.db, userID, p)
+}
+
+func addFanPoint(ex execer, userID int64, p *FanPoint) error {
 	at := p.CreatedAt
 	if at.IsZero() {
 		at = time.Now()
 	}
-	_, err := s.db.Exec(`INSERT INTO user_fan_points (user_id, character_id, season_id, earn_type, point, message, created_at)
+	_, err := ex.Exec(`INSERT INTO user_fan_points (user_id, character_id, season_id, earn_type, point, message, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, userID, p.CharacterID, p.SeasonID, p.EarnType, p.Point, p.Message, ms(at))
 	return err
 }
@@ -1286,6 +1300,11 @@ func grant(tx *sql.Tx, userID int64, g *Grant) error {
 	for _, id := range g.Stickers {
 		if _, err := tx.Exec(`INSERT INTO user_stickers (user_id, sticker_id, created_at)
 			VALUES (?, ?, ?) ON CONFLICT (user_id, sticker_id) DO NOTHING`, userID, id, ms(time.Now())); err != nil {
+			return err
+		}
+	}
+	for i := range g.FanPoints {
+		if err := addFanPoint(tx, userID, &g.FanPoints[i]); err != nil {
 			return err
 		}
 	}
@@ -1762,10 +1781,7 @@ func (s *SQLiteStore) GrantMissionRewards(userID int64, g *MissionGrant) error {
 	now := time.Now()
 	for i := range g.Presents {
 		p := &g.Presents[i]
-		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
-			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
-			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+		if err := insertPresent(tx, userID, p, now); err != nil {
 			return err
 		}
 	}
@@ -1917,16 +1933,22 @@ func (s *SQLiteStore) SetDeckCards(userID int64, decks []Deck) error {
 // presentOpen is the condition of a present still in the box at now (ms).
 const presentOpen = `received_at IS NULL AND (receipt_limit_time IS NULL OR receipt_limit_time > ?)`
 
+// insertPresent puts p in the user's present box, given at created.
+func insertPresent(ex execer, userID int64, p *Present, created time.Time) error {
+	_, err := ex.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
+		receipt_limit_time, life_time_type, life_time_days, life_time_date, live_id, name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(created),
+		nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate), p.LiveID, p.Name)
+	return err
+}
+
 func (s *SQLiteStore) AddPresent(userID int64, p *Present) error {
 	created := p.CreatedAt
 	if created.IsZero() {
 		created = time.Now()
 	}
-	_, err := s.db.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
-		receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(created),
-		nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate))
-	return err
+	return insertPresent(s.db, userID, p, created)
 }
 
 func (s *SQLiteStore) PresentCount(userID int64) (int, error) {
@@ -1936,14 +1958,14 @@ func (s *SQLiteStore) PresentCount(userID int64) (int, error) {
 }
 
 const presentColumns = `id, item_type, item_id, num, comment, created_at, receipt_limit_time,
-	life_time_type, life_time_days, life_time_date, received_at`
+	life_time_type, life_time_days, life_time_date, received_at, live_id, name`
 
 func scanPresent(row interface{ Scan(...any) error }) (Present, error) {
 	var p Present
 	var created int64
 	var limitAt, lifeDate, lifeDays, received sql.NullInt64
 	if err := row.Scan(&p.ID, &p.ItemType, &p.ItemID, &p.Num, &p.Comment, &created, &limitAt,
-		&p.LifeTimeType, &lifeDays, &lifeDate, &received); err != nil {
+		&p.LifeTimeType, &lifeDays, &lifeDate, &received, &p.LiveID, &p.Name); err != nil {
 		return p, err
 	}
 	p.ReceivedAt = fromNullMS(received)
@@ -2934,10 +2956,7 @@ func (s *SQLiteStore) GrantGrandPrixRewards(userID int64, gpID int, presents []P
 	}
 	for i := range presents {
 		p := &presents[i]
-		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
-			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
-			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+		if err := insertPresent(tx, userID, p, now); err != nil {
 			return err
 		}
 	}
@@ -3227,10 +3246,7 @@ func (s *SQLiteStore) ReceiveLoginBonuses(userID int64, day string, ids []int, p
 	now := time.Now()
 	for i := range presents {
 		p := &presents[i]
-		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
-			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
-			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+		if err := insertPresent(tx, userID, p, now); err != nil {
 			return err
 		}
 	}
@@ -3682,10 +3698,7 @@ func (s *SQLiteStore) ReceiveChapterRewards(userID int64, ids []int, presents []
 	}
 	for i := range presents {
 		p := &presents[i]
-		if _, err := tx.Exec(`INSERT INTO user_presents (id, user_id, item_type, item_id, num, comment, created_at,
-			receipt_limit_time, life_time_type, life_time_days, life_time_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.ID, userID, p.ItemType, p.ItemID, p.Num, p.Comment, ms(now),
-			nullMS(p.ReceiptLimitTime), p.LifeTimeType, p.LifeTimeDays, nullMS(p.LifeTimeDate)); err != nil {
+		if err := insertPresent(tx, userID, p, now); err != nil {
 			return err
 		}
 	}

@@ -201,6 +201,7 @@ type Grant struct {
 	JewelFree    int64
 	MusicMastery []MusicMastery
 	Stickers     []int // sticker ids; one owned already is skipped
+	FanPoints    []FanPoint
 }
 
 // LoginBonus is how many days of a login bonus the user received and the
@@ -531,6 +532,8 @@ type Present struct {
 	LifeTimeDays     *int
 	LifeTimeDate     *time.Time
 	ReceivedAt       *time.Time // nil while in the box
+	LiveID           string     // the live of a With×STATION prize
+	Name             string     // shown instead of the item's name when set
 }
 
 // Mission is the player's progress on one mission (missions.tsv id).
@@ -1145,6 +1148,14 @@ type Store interface {
 	// TakeCircleItemResult returns and clears the donations the user
 	// received since last asked (0, 0 if none).
 	TakeCircleItemResult(userID int64) (itemID, num int, err error)
+
+	// OpenedWithstations returns the live ids of the With×STATIONs the user
+	// has opened.
+	OpenedWithstations(userID int64) (map[string]bool, error)
+	// OpenWithstation records that the user opened With×STATION liveID and,
+	// the first time only, puts prize in the user's present box. It reports
+	// whether this was the first time.
+	OpenWithstation(userID int64, liveID string, prize *Present) (bool, error)
 
 	// BoxEvent returns the user's state in box event eventID (zero if
 	// never played).

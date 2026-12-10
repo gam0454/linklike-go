@@ -113,7 +113,7 @@ type ArchiveFesliveChapter struct {
 
 type ArchiveWithliveChapter struct {
 	Name           string `json:"name"`
-	PlayTimeSecond int    `json:"play_time_second"`
+	PlayTimeSecond int    `json:"play_time_second,omitempty"` // EmitDefaultValue = false
 	IsExtra        bool   `json:"is_extra"`
 }
 

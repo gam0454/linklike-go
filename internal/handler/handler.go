@@ -22,7 +22,8 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerAccount(mux, users)
 	registerActivityRecord(mux, store, users)
 	registerAnnounce(mux)
-	registerArchive(mux, store)
+	withstations := service.NewWithstationService(store, users, fan)
+	registerArchive(mux, store, withstations)
 	registerBoxEvent(mux, store, users)
 	registerCard(mux, store, users, fan)
 	registerItem(mux, store, users)
@@ -45,6 +46,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	registerUser(mux, store, sessions, users)
 	registerWebview(mux, store, users)
 	registerWithlive(mux)
+	registerWithstation(mux, withstations)
 
 	return withUser(sessions, withJSONErrors(mux))
 }

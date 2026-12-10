@@ -172,6 +172,7 @@ type Store struct {
 	MusicScores     *OrderedMap[int, *MusicScoresRecord]
 	Stickers        *OrderedMap[int, *StickersRecord]
 	Archives        *ArchiveStore
+	Withstations    *WithstationStore
 }
 
 // loadOrdered loads a masterdata table into an insertion-ordered map keyed by key(row).
@@ -220,6 +221,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 
 	// --- archive (SQLite) ---
 	if s.Archives, err = loadArchives(dbPath); err != nil {
+		return nil, err
+	}
+	if s.Withstations, err = loadWithstations(dbPath); err != nil {
 		return nil, err
 	}
 
@@ -512,6 +516,53 @@ func (s *Store) SeasonFanLevel(seasonID int, exp int64) int {
 		level = r.Level
 	}
 	return level
+}
+
+// MemberFanProgress is how far exp cumulative experience is into its
+// member fan level, from 0 to 1 (0 at the top level).
+func (s *Store) MemberFanProgress(exp int64) float32 {
+	for _, r := range s.MemberFanLevels {
+		if int64(r.TotalExp) > exp {
+			return levelProgress(exp, r.TotalExp, r.Exp)
+		}
+	}
+	return 0
+}
+
+// SeasonFanProgress is MemberFanProgress for the season fan level of
+// seasonID (the default table if the season has none).
+func (s *Store) SeasonFanProgress(seasonID int, exp int64) float32 {
+	for _, r := range s.seasonFanRows(seasonID) {
+		if int64(r.TotalExp) > exp {
+			return levelProgress(exp, r.TotalExp, r.Exp)
+		}
+	}
+	return 0
+}
+
+// MaxSeasonFanLevel is the top season fan level of seasonID.
+func (s *Store) MaxSeasonFanLevel(seasonID int) int {
+	top := 1
+	for _, r := range s.seasonFanRows(seasonID) {
+		top = max(top, r.Level)
+	}
+	return top
+}
+
+func (s *Store) seasonFanRows(seasonID int) []SeasonFanLevelsRecord {
+	if rows, ok := s.SeasonFanLevels[seasonID]; ok {
+		return rows
+	}
+	return s.SeasonFanLevels[0]
+}
+
+// levelProgress is how far exp is into the level that ends at total, which
+// takes need experience.
+func levelProgress(exp int64, total, need int) float32 {
+	if need <= 0 {
+		return 0
+	}
+	return float32(exp-int64(total-need)) / float32(need)
 }
 
 // IsMemberCard reports whether c is a card of a member with a fan level
