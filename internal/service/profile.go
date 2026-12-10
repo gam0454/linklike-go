@@ -284,28 +284,47 @@ func (s *ProfileService) GetFanLevelInfo(u *userdata.User, req *dto.ProfileGetFa
 	}, nil
 }
 
-// earnProgress groups one character's fan point grants (oldest first) by earn
-// type (ascending) and, inside each, by season (ascending).
+// earnProgressTypes is the earn types get_fan_level_info always lists (the
+// official server lists 1-5, an empty one with total 0 and a null history).
+var earnProgressTypes = []enums.FanLevelPointEarnType{
+	enums.FanlevelPointEarnTypeWithMeets,
+	enums.FanlevelPointEarnTypeFesLive,
+	enums.FanlevelPointEarnTypeNewCard,
+	enums.FanlevelPointEarnTypeEvolution,
+	enums.FanlevelPointEarnTypeLimitBreak,
+}
+
+// earnProgress groups one character's fan point grants by earn type (the
+// listed ones first, in order, then any other ascending) and, inside each,
+// by season (ascending), newest grant first as the official server.
 func earnProgress(points []userdata.FanPoint) []dto.ProfileEarnProgressInfo {
 	byType := map[int][]userdata.FanPoint{}
 	for _, p := range points {
 		byType[p.EarnType] = append(byType[p.EarnType], p)
 	}
-	out := []dto.ProfileEarnProgressInfo{}
+	types := make([]int, 0, len(earnProgressTypes))
+	for _, t := range earnProgressTypes {
+		types = append(types, int(t))
+	}
 	for _, t := range slices.Sorted(maps.Keys(byType)) {
-		info := dto.ProfileEarnProgressInfo{
-			EarnType:               enums.FanLevelPointEarnType(t),
-			SeasonPointHistoryList: []dto.ProfileSeasonPointHistory{},
+		if !slices.Contains(types, t) {
+			types = append(types, t)
 		}
+	}
+	out := make([]dto.ProfileEarnProgressInfo, 0, len(types))
+	for _, t := range types {
+		info := dto.ProfileEarnProgressInfo{EarnType: enums.FanLevelPointEarnType(t)}
 		bySeason := map[int][]dto.ProfilePointHistory{}
 		for _, p := range byType[t] {
 			info.TotalPoint += p.Point
 			bySeason[p.SeasonID] = append(bySeason[p.SeasonID], dto.ProfilePointHistory{Date: p.CreatedAt, Message: p.Message, Point: p.Point})
 		}
 		for _, season := range slices.Sorted(maps.Keys(bySeason)) {
+			h := bySeason[season]
+			slices.Reverse(h) // stored oldest first
 			info.SeasonPointHistoryList = append(info.SeasonPointHistoryList, dto.ProfileSeasonPointHistory{
 				SeasonID:         season,
-				PointHistoryList: bySeason[season],
+				PointHistoryList: h,
 			})
 		}
 		out = append(out, info)

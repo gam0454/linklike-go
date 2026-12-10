@@ -104,3 +104,38 @@ func fanOf(fans map[int]CharacterFan, id int) CharacterFan {
 	}
 	return CharacterFan{MemberLevel: 1, SeasonLevel: 1}
 }
+
+// addObtainFanPoints adds to g the fan points of getting each of its cards
+// for the first time (cardseries.tsv obtain_fan_lv_pt, earn type NewCard,
+// with the card's name as the message) for the characters with a fan level.
+func addObtainFanPoints(store *gamedata.Store, g *userdata.Grant, now time.Time) {
+	if g == nil || store.CardSeries == nil {
+		return
+	}
+	seasonID := 0
+	if se := store.CurrentSeason(now); se != nil {
+		seasonID = se.ID
+	}
+	for _, owned := range g.Cards {
+		c := store.CardData(owned.CardDatasID)
+		if c == nil {
+			continue
+		}
+		se, ok := store.CardSeries.Get(c.CardSeriesID)
+		if !ok || se.ObtainFanLvPt <= 0 {
+			continue
+		}
+		ch, ok := store.Characters.Get(c.CharactersID)
+		if !ok || ch.IsExistFanLv != enums.IsExistFanLvTrue {
+			continue
+		}
+		g.FanPoints = append(g.FanPoints, userdata.FanPoint{
+			CharacterID: c.CharactersID,
+			SeasonID:    seasonID,
+			EarnType:    int(enums.FanlevelPointEarnTypeNewCard),
+			Point:       int64(se.ObtainFanLvPt),
+			Message:     c.Name,
+			CreatedAt:   now,
+		})
+	}
+}

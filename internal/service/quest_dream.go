@@ -369,6 +369,7 @@ func (s *QuestService) SetDreamCard(u *userdata.User, req *dto.DreamSetCardReque
 		}
 		cardID = card.ID
 		g.Cards = []userdata.Card{{CardDatasID: card.ID, LimitBreakTimes: max(place, 0)}}
+		addObtainFanPoints(s.store, g, time.Now())
 	}
 	err = s.users.ReceiveDreamCard(u.ID, st.ID, g, limitBreakCard, max(place, 0))
 	if errors.Is(err, userdata.ErrNotFound) {

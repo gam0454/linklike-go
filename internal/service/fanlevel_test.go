@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -109,12 +110,15 @@ func TestFanLevels(t *testing.T) {
 	if c.CharacterID != 1021 || c.MemberFanLevel != 3 || c.MemberFanExperience != 1250 || c.DSeasonFanLevel != 2 || c.DSeasonFanExperience != 250 {
 		t.Fatalf("fan level info = %+v", c)
 	}
-	// Earn types ascending (with meets=1, new card=3); new card spans seasons 50 and 99.
+	// Earn types 1-5 always listed (an empty one has a null history); new
+	// card (3) spans seasons 50 and 99.
 	ep := c.EarnProgressList
-	if len(ep) != 2 || ep[0].EarnType != enums.FanlevelPointEarnTypeWithMeets || ep[0].TotalPoint != 100 ||
-		ep[1].EarnType != enums.FanlevelPointEarnTypeNewCard || ep[1].TotalPoint != 1150 ||
-		len(ep[1].SeasonPointHistoryList) != 2 || ep[1].SeasonPointHistoryList[0].SeasonID != 50 ||
-		ep[1].SeasonPointHistoryList[1].PointHistoryList[0].Message != "new card" {
+	if len(ep) != 5 || ep[0].EarnType != enums.FanlevelPointEarnTypeWithMeets || ep[0].TotalPoint != 100 ||
+		ep[1].EarnType != enums.FanlevelPointEarnTypeFesLive || ep[1].TotalPoint != 0 || ep[1].SeasonPointHistoryList != nil ||
+		ep[2].EarnType != enums.FanlevelPointEarnTypeNewCard || ep[2].TotalPoint != 1150 ||
+		len(ep[2].SeasonPointHistoryList) != 2 || ep[2].SeasonPointHistoryList[0].SeasonID != 50 ||
+		ep[2].SeasonPointHistoryList[1].PointHistoryList[0].Message != "new card" ||
+		ep[4].EarnType != enums.FanlevelPointEarnTypeLimitBreak {
 		t.Fatalf("earn progress = %+v", ep)
 	}
 
@@ -126,5 +130,43 @@ func TestFanLevels(t *testing.T) {
 		rank.Rankings[0].PlayerID != "PLAYER_A" || rank.Rankings[0].MemberFanLevel != 3 || rank.Rankings[0].Rank != 1 ||
 		rank.Rankings[1].PlayerID != "PLAYER_B" || rank.Rankings[1].Rank != 2 {
 		t.Fatalf("ranking = %+v", rank)
+	}
+}
+
+// The official history is newest first.
+func TestEarnProgressNewestFirst(t *testing.T) {
+	t0 := time.Date(2026, 6, 29, 13, 25, 0, 0, time.UTC)
+	ep := earnProgress([]userdata.FanPoint{
+		{SeasonID: 1, EarnType: 3, Point: 10, Message: "old", CreatedAt: t0},
+		{SeasonID: 1, EarnType: 3, Point: 200, Message: "new", CreatedAt: t0.Add(time.Minute)},
+	})
+	h := ep[2].SeasonPointHistoryList[0].PointHistoryList
+	if len(ep) != 5 || ep[2].TotalPoint != 210 || h[0].Message != "new" || h[1].Message != "old" {
+		t.Fatalf("earn progress = %+v", ep)
+	}
+	if b, _ := json.Marshal(ep[0]); string(b) != `{"earn_type":1,"total_point":0,"season_point_history_list":null}` {
+		t.Fatalf("empty type = %s", b)
+	}
+}
+
+// Getting a card for the first time grants its series' obtain points.
+func TestAddObtainFanPoints(t *testing.T) {
+	store := &gamedata.Store{
+		CardSeries: gamedata.NewOrderedMap[int, *gamedata.CardSeriesRecord](),
+		Characters: gamedata.NewOrderedMap[int, *gamedata.CharactersRecord](),
+		CardDatas:  gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord](),
+		Seasons:    gamedata.NewOrderedMap[int, *gamedata.SeasonsRecord](),
+	}
+	store.CardSeries.Put(1, &gamedata.CardSeriesRecord{ID: 1, Evolution0ID: 11, ObtainFanLvPt: 200})
+	store.CardSeries.Put(2, &gamedata.CardSeriesRecord{ID: 2, Evolution0ID: 21, ObtainFanLvPt: 100})
+	store.Characters.Put(1021, &gamedata.CharactersRecord{ID: 1021, IsExistFanLv: enums.IsExistFanLvTrue})
+	store.Characters.Put(9001, &gamedata.CharactersRecord{ID: 9001})
+	store.CardDatas.Put(11, &gamedata.CardDatasRecord{ID: 11, CardSeriesID: 1, CharactersID: 1021, Name: "Grace Phrase"})
+	store.CardDatas.Put(21, &gamedata.CardDatasRecord{ID: 21, CardSeriesID: 2, CharactersID: 9001, Name: "guest"})
+	g := &userdata.Grant{Cards: []userdata.Card{{CardDatasID: 11}, {CardDatasID: 21}}}
+	addObtainFanPoints(store, g, time.Now())
+	if len(g.FanPoints) != 1 || g.FanPoints[0].Point != 200 || g.FanPoints[0].Message != "Grace Phrase" ||
+		g.FanPoints[0].EarnType != int(enums.FanlevelPointEarnTypeNewCard) || g.FanPoints[0].CharacterID != 1021 {
+		t.Fatalf("fan points = %+v", g.FanPoints)
 	}
 }

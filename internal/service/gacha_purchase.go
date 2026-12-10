@@ -476,6 +476,7 @@ func (s *GachaService) SetPurchase(u *userdata.User, req *dto.GachaSetPurchaseRe
 	if play.points {
 		p.Points = int64(play.draws)
 	}
+	addObtainFanPoints(s.store, grant, now)
 	p.Grant, p.History = grant, history
 	before, err := s.users.PurchaseGacha(u.ID, &p)
 	if errors.Is(err, userdata.ErrNotEnough) {

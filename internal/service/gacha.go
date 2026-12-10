@@ -300,6 +300,7 @@ func (s *GachaService) exchangeGrant(u *userdata.User, itemType, itemID, num int
 	}
 	if !owned[card.CardSeriesID] {
 		g.Cards = append(g.Cards, userdata.Card{CardDatasID: itemID})
+		addObtainFanPoints(s.store, g, time.Now())
 		item.IsNew = true
 		return g, item, nil
 	}
