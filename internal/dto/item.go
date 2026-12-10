@@ -12,7 +12,7 @@ type UserItem struct {
 	ItemType         enums.ItemType `json:"item_type"`
 	Rarity           enums.Rarity   `json:"rarity"`
 	ItemNum          int            `json:"item_num"`
-	LimitDateTime    *time.Time     `json:"limit_date_time"`
+	LimitDateTime    *time.Time     `json:"limit_date_time,omitempty"` // the official server leaves it out when there is none
 	ResourceFileName string         `json:"resource_file_name"`
 }
 

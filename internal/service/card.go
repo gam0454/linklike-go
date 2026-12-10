@@ -54,6 +54,16 @@ func ownedCardData(store *gamedata.Store, users userdata.Store, u *userdata.User
 	return list, nil
 }
 
+// withoutMasteryLists clears the music mastery bonus list of every card in
+// list: deck/get_list, get_live_setting, rhythm_game/home and the friend
+// cards send it as null on the official server (card/get_list sends it).
+func withoutMasteryLists(list []dto.UserCardData) []dto.UserCardData {
+	for i := range list {
+		list[i].CharacterBonus.MusicMasteryBonusList = nil
+	}
+	return list
+}
+
 const (
 	cardMaxLimitBreakTimes = 4
 	cardMaxAbilityLevel    = 1

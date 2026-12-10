@@ -155,7 +155,7 @@ func (s *DeckService) GetList(u *userdata.User) (dto.DeckGetListResponse, error)
 	}
 	rentalDecks, rentalCards := s.rental(fans, now)
 	return dto.DeckGetListResponse{
-		DeckList: stageDeckDTOs(decks), UserCardDataList: cards,
+		DeckList: stageDeckDTOs(decks), UserCardDataList: withoutMasteryLists(cards),
 		RentalDeckList: rentalDecks, RentalCardDataList: rentalCards,
 	}, nil
 }

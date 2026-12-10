@@ -183,7 +183,7 @@ func (s *ProfileService) friendCardInfo(u *userdata.User, cards []userdata.Card,
 		card := s.store.CardData(c.CardDatasID)
 		out = append(out, dto.ProfileInfoFriendCardInfoInner{
 			CardType:     &t,
-			UserCardInfo: userCardData(s.store, card, c, fanOf(fans, card.CharactersID)),
+			UserCardInfo: withoutMasteryLists([]dto.UserCardData{userCardData(s.store, card, c, fanOf(fans, card.CharactersID))})[0],
 		})
 	}
 	return out, nil

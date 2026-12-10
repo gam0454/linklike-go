@@ -361,7 +361,7 @@ func (s *QuestService) GetLiveSetting(u *userdata.User, req *dto.GetLiveSettingR
 		BestLoveMusicsID:   stages[st.ID].BestLoveMusicID,
 		UserStamina:        stamina,
 		MusicList:          musics,
-		UserCardDataList:   cards,
+		UserCardDataList:   withoutMasteryLists(cards),
 		RentalDeckData:     rentalDecks,
 		RentalCardDataList: rentalCards,
 		FriendCardList:     friendCards,

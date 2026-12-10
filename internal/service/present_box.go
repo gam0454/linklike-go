@@ -147,12 +147,8 @@ func (s *PresentBoxService) SetItemAll(u *userdata.User, req *dto.PresentBoxSetI
 	if err != nil {
 		return dto.PresentBoxSetItemAllResponse{}, err
 	}
-	resp := dto.PresentBoxSetItemAllResponse{
-		Result:              enums.ReceiptStatusFailed,
-		ReceiptSuccessItems: []dto.PresentItem{},
-		ReceiptFailedItems:  []dto.PresentItem{},
-		ReceiptExcludeItems: []dto.PresentItem{},
-	}
+	// An empty list stays null, as the official server sends it.
+	resp := dto.PresentBoxSetItemAllResponse{Result: enums.ReceiptStatusFailed}
 	now := time.Now()
 	for _, p := range presents {
 		item := s.presentItem(&p)

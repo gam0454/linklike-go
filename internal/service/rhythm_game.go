@@ -66,7 +66,7 @@ func (s *RhythmGameService) Home(u *userdata.User) (dto.RhythmGameHomeGetRespons
 	return dto.RhythmGameHomeGetResponse{
 		MusicList:                 musics,
 		RhythmGameDeckList:        decks,
-		CardDataList:              cardData,
+		CardDataList:              withoutMasteryLists(cardData),
 		ClassMissionList:          missions,
 		ReceivedTotalMissionOrder: state.ReceivedTotalMissionOrder,
 		RhythmGameStarTotalCount:  state.StarTotalCount,

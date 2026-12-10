@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"link-like-lovelive/internal/userdata"
 )
@@ -19,35 +20,100 @@ func NewHomeService(profiles *ProfileService, loginBonus *LoginBonusService) *Ho
 }
 
 // GetHome returns the home screen body: homeTemplate with profile_info
-// replaced by the player's profile (the same one profile/get_info returns)
-// and is_login_bonus telling whether a login bonus is waiting today.
-// (Keys come out in alphabetical order, which JSON does not care about.)
+// replaced by the player's profile (the same one profile/get_info returns),
+// finished_simple_tutorial_list by the tutorials the player finished and
+// is_login_bonus telling whether a login bonus is waiting today. Keys keep
+// the template's (the official) order.
 func (s *HomeService) GetHome(u *userdata.User) (string, error) {
-	var home map[string]any
-	dec := json.NewDecoder(bytes.NewReader([]byte(homeTemplate)))
-	dec.UseNumber() // keep every number in the template exactly as written
-	if err := dec.Decode(&home); err != nil {
+	fields, err := objectFields(homeTemplate)
+	if err != nil {
 		return "", fmt.Errorf("home template: %w", err)
 	}
-	info, err := s.profiles.profileInfo(u)
-	if err != nil {
-		return "", err
-	}
-	home["profile_info"] = info
-	if home["finished_simple_tutorial_list"], err = s.finishedSimpleTutorials(u, home["finished_simple_tutorial_list"]); err != nil {
-		return "", err
-	}
-	if home["is_login_bonus"], err = s.loginBonus.HasLoginBonus(u); err != nil {
-		return "", err
+	for i := range fields {
+		var v any
+		switch fields[i].key {
+		case "profile_info":
+			if v, err = s.profiles.profileInfo(u); err != nil {
+				return "", err
+			}
+		case "finished_simple_tutorial_list":
+			var template any
+			dec := json.NewDecoder(bytes.NewReader(fields[i].value))
+			dec.UseNumber()
+			if err := dec.Decode(&template); err != nil {
+				return "", fmt.Errorf("home template: %w", err)
+			}
+			if v, err = s.finishedSimpleTutorials(u, template); err != nil {
+				return "", err
+			}
+		case "is_login_bonus":
+			if v, err = s.loginBonus.HasLoginBonus(u); err != nil {
+				return "", err
+			}
+		default:
+			continue
+		}
+		if fields[i].value, err = marshalNoEscape(v); err != nil {
+			return "", err
+		}
 	}
 
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(home); err != nil {
+	buf.WriteByte('{')
+	for i, f := range fields {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		key, _ := json.Marshal(f.key)
+		buf.Write(key)
+		buf.WriteByte(':')
+		buf.Write(f.value)
+	}
+	buf.WriteByte('}')
+	var out bytes.Buffer
+	if err := json.Compact(&out, buf.Bytes()); err != nil {
 		return "", err
 	}
-	return string(bytes.TrimRight(buf.Bytes(), "\n")), nil
+	return out.String(), nil
+}
+
+// objectField is a key of a JSON object with its value as written.
+type objectField struct {
+	key   string
+	value json.RawMessage
+}
+
+// objectFields splits JSON object doc into its fields, in order.
+func objectFields(doc string) ([]objectField, error) {
+	dec := json.NewDecoder(strings.NewReader(doc))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, fmt.Errorf("not a JSON object (%v)", err)
+	}
+	var out []objectField
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key, _ := t.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return nil, err
+		}
+		out = append(out, objectField{key, raw})
+	}
+	return out, nil
+}
+
+// marshalNoEscape is v as JSON without escaping <, > and &.
+func marshalNoEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
 // finishedSimpleTutorials is the template's finished simple tutorials
