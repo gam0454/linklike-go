@@ -406,3 +406,44 @@ type ArchiveGetRankingListResponse struct {
 	CheerRewards     []ArchiveCheerReward  `json:"cheer_rewards"`
 	CheerRankings    []ArchiveCheerRanking `json:"cheer_rankings"`
 }
+
+type GetSeasonListResponseSeasonListInner struct {
+	SeasonID     int   `json:"season_id"`
+	ArchiveCount int64 `json:"archive_count"`
+	IsWatched    bool  `json:"is_watched"`
+}
+
+type GetSeasonListResponse struct {
+	SeasonList []GetSeasonListResponseSeasonListInner `json:"season_list"`
+}
+
+type Channel struct {
+	LiveChannelsID int    `json:"live_channels_id"`
+	Name           string `json:"name"`
+	IsFavorite     bool   `json:"is_favorite"`
+	IsWatched      bool   `json:"is_watched"`
+}
+
+type GetChannelListResponse struct {
+	ChannelList []Channel `json:"channel_list"`
+}
+
+// LiveChannelRequest is the body of get_channel_movie_list,
+// set_recommend_channel and set_cancel_recommend_channel.
+type LiveChannelRequest struct {
+	LiveChannelsID int `json:"live_channels_id"`
+}
+
+type SetPurchaseTicketRequest struct {
+	FesliveArchivesID string `json:"feslive_archives_id"`
+	ShopItemID        int    `json:"shop_item_id"`
+}
+
+type ArchiveWithliveGiftRequest struct {
+	LiveID string `json:"live_id"`
+}
+
+type ArchiveWithliveStarsPostRequest struct {
+	PresentBoxID string `json:"present_box_id"`
+	SetStarJSON  string `json:"set_star_json"`
+}

@@ -36,18 +36,13 @@ func (s *ArchiveService) GetHome(u *userdata.User) (dto.GetHomeResponse, error) 
 	}, nil
 }
 
-// The Java service paged with a hard-coded result.subList(10, 25) (the
-// computed fromIndex/toIndex and the request's offset/limit were unused), and
-// threw IndexOutOfBounds when fewer than 25 archives matched. This port keeps
-// the same window but clamps it to the result size instead of failing.
-//
-// TODO: you probably want to honour req.Offset / req.Limit here instead.
-const (
-	archiveListFrom = 10
-	archiveListTo   = 25
-)
-
 func (s *ArchiveService) GetArchiveList(req *dto.GetArchiveListRequest) (dto.GetArchiveListResponse, error) {
+	// season_id (from get_season_list) keeps the archives on air in that
+	// season; an unknown or 0 one keeps all.
+	var season *gamedata.SeasonsRecord
+	if req.SeasonID != 0 && s.store.Seasons != nil {
+		season, _ = s.store.Seasons.Get(req.SeasonID)
+	}
 	result := make([]*gamedata.Archive, 0, len(s.store.Archives.List))
 	for _, a := range s.store.Archives.List {
 		if req.LiveType != nil {
@@ -72,6 +67,9 @@ func (s *ArchiveService) GetArchiveList(req *dto.GetArchiveListRequest) (dto.Get
 		if req.Characters != nil && !matchesCharacterFilters(a, req.Characters) {
 			continue
 		}
+		if season != nil && !inSeason(a, season) {
+			continue
+		}
 		result = append(result, a)
 	}
 
@@ -93,8 +91,14 @@ func (s *ArchiveService) GetArchiveList(req *dto.GetArchiveListRequest) (dto.Get
 		})
 	}
 
-	from := min(archiveListFrom, len(result))
-	to := min(archiveListTo, len(result))
+	// offset and limit page the result (limit 0: all). The Java service
+	// always returned results 10 to 25; the official server returns the
+	// first limit (archive_get_archive_list captures: limit 16, no offset).
+	from := min(max(req.Offset, 0), len(result))
+	to := len(result)
+	if req.Limit > 0 {
+		to = min(from+req.Limit, to)
+	}
 	page := result[from:to]
 
 	list := make([]dto.LiveInfo, 0, len(page))
