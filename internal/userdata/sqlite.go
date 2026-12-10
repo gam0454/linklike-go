@@ -439,6 +439,16 @@ var migrations = []string{
 	// skill).
 	`ALTER TABLE user_cards ADD COLUMN special_appeal_level INTEGER NOT NULL DEFAULT 1;
 	ALTER TABLE user_cards ADD COLUMN skill_level INTEGER NOT NULL DEFAULT 1;`,
+	// 30: Exchange shop purchases: how many times the user bought exchange
+	// exchange_id of shop in period (a reset period key; '' for all time).
+	`CREATE TABLE user_shop_exchanges (
+		user_id INTEGER NOT NULL REFERENCES users(id),
+		shop INTEGER NOT NULL,
+		exchange_id INTEGER NOT NULL,
+		period TEXT NOT NULL,
+		count INTEGER NOT NULL,
+		PRIMARY KEY (user_id, shop, exchange_id, period)
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -1048,7 +1058,8 @@ func (s *SQLiteStore) ReceiveTotalMission(userID int64, from, to int, g *Grant) 
 	return tx.Commit()
 }
 
-// grant gives the user g's cards, items and free SIsCa.
+// grant gives the user g's cards, items, free SIsCa, music mastery and
+// stickers.
 func grant(tx *sql.Tx, userID int64, g *Grant) error {
 	if g == nil {
 		return nil
@@ -1072,6 +1083,12 @@ func grant(tx *sql.Tx, userID int64, g *Grant) error {
 	}
 	if g.JewelFree != 0 {
 		if _, err := tx.Exec(`UPDATE users SET jewel_free = jewel_free + ? WHERE id = ?`, g.JewelFree, userID); err != nil {
+			return err
+		}
+	}
+	for _, id := range g.Stickers {
+		if _, err := tx.Exec(`INSERT INTO user_stickers (user_id, sticker_id, created_at)
+			VALUES (?, ?, ?) ON CONFLICT (user_id, sticker_id) DO NOTHING`, userID, id, ms(time.Now())); err != nil {
 			return err
 		}
 	}
@@ -2899,4 +2916,51 @@ func (s *SQLiteStore) RaidDreams(eventID int) ([]RaidDream, error) {
 		out = append(out, d)
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ShopExchangeCounts(userID int64, shop int) (map[ShopExchangeKey]int64, error) {
+	rows, err := s.db.Query(`SELECT exchange_id, period, count FROM user_shop_exchanges WHERE user_id = ? AND shop = ?`, userID, shop)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[ShopExchangeKey]int64{}
+	for rows.Next() {
+		var k ShopExchangeKey
+		var n int64
+		if err := rows.Scan(&k.ExchangeID, &k.Period, &n); err != nil {
+			return nil, err
+		}
+		out[k] = n
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ShopPurchase(userID int64, p *ShopPurchase) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now()
+	for _, id := range slices.Sorted(maps.Keys(p.Spend)) {
+		if err := spendItem(tx, userID, id, p.Spend[id], now); err != nil {
+			return err
+		}
+	}
+	if p.Shop != 0 && p.Num > 0 {
+		res, err := tx.Exec(`INSERT INTO user_shop_exchanges (user_id, shop, exchange_id, period, count) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (user_id, shop, exchange_id, period) DO UPDATE SET count = count + excluded.count
+			WHERE ? = 0 OR count + excluded.count <= ?`, userID, p.Shop, p.ExchangeID, p.Period, p.Num, p.Limit, p.Limit)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 || (p.Limit > 0 && p.Num > p.Limit) {
+			return fmt.Errorf("shop %d exchange %d: limit %d reached: %w", p.Shop, p.ExchangeID, p.Limit, ErrNotEnough)
+		}
+	}
+	if err := grant(tx, userID, p.Grant); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

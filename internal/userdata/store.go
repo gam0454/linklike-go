@@ -192,6 +192,28 @@ type Grant struct {
 	Items        []Item
 	JewelFree    int64
 	MusicMastery []MusicMastery
+	Stickers     []int // sticker ids; one owned already is skipped
+}
+
+// ShopExchangeKey is an exchange of an exchange shop in a reset period
+// (” for all time).
+type ShopExchangeKey struct {
+	ExchangeID int
+	Period     string
+}
+
+// ShopPurchase is a purchase in an exchange shop: Spend (item id to count)
+// is taken, Num is added to the times exchange ExchangeID of Shop was
+// bought in Period (none when Shop is 0), which may not pass Limit (0 has
+// none), and Grant is given.
+type ShopPurchase struct {
+	Shop       int
+	ExchangeID int
+	Period     string
+	Num        int64
+	Limit      int64
+	Spend      map[int]int64
+	Grant      *Grant
 }
 
 // MusicMastery is a music's mastery level and all its mastery experience.
@@ -873,6 +895,12 @@ type Store interface {
 	// RecoverRaidStamina buys n plays of raid event eventID on game day day
 	// for jewel SIsCa; ErrNotEnough if the user has too little.
 	RecoverRaidStamina(userID int64, eventID int, day string, n int, jewel int64) error
+	// ShopExchangeCounts returns how many times the user bought each
+	// exchange of exchange shop shop, by exchange and period.
+	ShopExchangeCounts(userID int64, shop int) (map[ShopExchangeKey]int64, error)
+	// ShopPurchase makes purchase p at once; ErrNotEnough (and nothing
+	// changed) if the user has too few items or it passes its limit.
+	ShopPurchase(userID int64, p *ShopPurchase) error
 	// GrantRaidRewards marks raid rewards ids received and grants g;
 	// ErrNotEnough (and nothing changed) if one was received already.
 	GrantRaidRewards(userID int64, ids []int, g *Grant) error
