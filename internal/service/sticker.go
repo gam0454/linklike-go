@@ -9,13 +9,14 @@ import (
 )
 
 // Sticker requirement types (stickers.tsv requirement_type) whose progress
-// this server counts; the others (serial codes, present box only, skill
-// level-ups) stay at 0 until owned.
+// this server counts; the others (serial codes, present box only) stay at 0
+// until owned.
 const (
 	stickerReqLoginCount   = 1
 	stickerReqMissionCount = 3
 	stickerReqLimitBreak   = 5 // requirement_value is a card series
 	stickerReqMusicMastery = 7 // requirement_value is a music
+	stickerReqSkillLevelUp = 9 // the sticker's character's special appeal and skill level-ups
 	stickerReqSerial       = 0 // requirement_value is a serial code
 )
 
@@ -43,7 +44,7 @@ func grantEarnedStickers(store *gamedata.Store, users userdata.Store, u *userdat
 	}
 	for _, st := range store.Stickers.Values() {
 		switch st.RequirementType {
-		case stickerReqLoginCount, stickerReqMissionCount, stickerReqLimitBreak, stickerReqMusicMastery:
+		case stickerReqLoginCount, stickerReqMissionCount, stickerReqLimitBreak, stickerReqMusicMastery, stickerReqSkillLevelUp:
 		default:
 			continue
 		}
@@ -85,9 +86,13 @@ func stickerProgressOf(store *gamedata.Store, users userdata.Store, u *userdata.
 		return nil, err
 	}
 	limitBreaks := map[int]int{} // card series -> most limit breaks
+	// Character -> special appeal and skill level-ups so far: levels never
+	// go down and start at 1, so the levels above 1 are the level-ups.
+	skillLevelUps := map[int]int64{}
 	for _, c := range cards {
 		if card := store.CardData(c.CardDatasID); card != nil {
 			limitBreaks[card.CardSeriesID] = max(limitBreaks[card.CardSeriesID], c.LimitBreakTimes)
+			skillLevelUps[card.CharactersID] += int64(cardSkillLevel(c, cardSkillSpecialAppeal)-1) + int64(cardSkillLevel(c, cardSkillSkill)-1)
 		}
 	}
 	musics, err := users.RhythmGameMusics(u.ID)
@@ -112,6 +117,8 @@ func stickerProgressOf(store *gamedata.Store, users userdata.Store, u *userdata.
 			if limitBreaks[st.RequirementValue] >= need {
 				return 1
 			}
+		case stickerReqSkillLevelUp:
+			return skillLevelUps[st.CharactersID]
 		case stickerReqMusicMastery:
 			levels := store.MusicMasteryLevels[st.RequirementValue]
 			if m := musics[st.RequirementValue]; m != nil && len(levels) > 0 && m.MasteryLevel >= levels[len(levels)-1].Level {

@@ -146,3 +146,45 @@ func TestEarnedStickersAreGranted(t *testing.T) {
 		t.Fatalf("stickers after login = %v, want [1 4]", got)
 	}
 }
+
+// A skill level-up sticker counts the special appeal and skill levels above
+// 1 of the sticker's character's cards (the ability and rhythm game skills
+// do not count).
+func TestSkillLevelUpStickerProgress(t *testing.T) {
+	users, err := userdata.OpenSQLite(filepath.Join(t.TempDir(), "user.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer users.Close()
+	u, err := users.CreateUser(&userdata.NewUser{
+		User:  userdata.User{PlayerID: "ME", DeviceSpecificID: "d1", Name: "Me"},
+		Cards: []userdata.Card{{CardDatasID: 1, RhythmGameSkillLevel: 5}, {CardDatasID: 2}, {CardDatasID: 3}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct{ card, skill, to int }{
+		{1, cardSkillSpecialAppeal, 3}, {1, cardSkillSkill, 2}, // 1021: 2 + 1
+		{2, cardSkillSkill, 4},                                   // 1021: 3
+		{3, cardSkillSpecialAppeal, 10}, {3, cardSkillSkill, 10}, // 1022
+	} {
+		if err := users.SetCardSkillLevel(u.ID, l.card, l.skill, 1, l.to, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := &gamedata.Store{CardDatas: gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()}
+	store.CardDatas.Put(1, &gamedata.CardDatasRecord{ID: 1, CardSeriesID: 1, CharactersID: 1021})
+	store.CardDatas.Put(2, &gamedata.CardDatasRecord{ID: 2, CardSeriesID: 2, CharactersID: 1021})
+	store.CardDatas.Put(3, &gamedata.CardDatasRecord{ID: 3, CardSeriesID: 3, CharactersID: 1022})
+	progress, err := stickerProgressOf(store, users, u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := &gamedata.StickersRecord{RequirementType: stickerReqSkillLevelUp, RequirementValue: 100, CharactersID: 1021}
+	if got := progress(st); got != 6 {
+		t.Fatalf("progress = %d, want 6", got)
+	}
+	if n := stickerRequirementNum(st); n != 100 {
+		t.Fatalf("requirement num = %d, want 100", n)
+	}
+}

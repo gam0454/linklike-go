@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
@@ -191,6 +192,9 @@ func (s *CardService) SkillLevelUp(u *userdata.User, req *dto.SkillLevelUpReques
 		return dto.SkillLevelUpResponse{}, err
 	}
 	if err := addMissionProgress(s.store, s.users, u, enums.MissionConditionTotalSkillLevelUp, to-int64(cur)); err != nil {
+		return dto.SkillLevelUpResponse{}, err
+	}
+	if err := awardStickers(s.store, s.users, u, time.Now()); err != nil {
 		return dto.SkillLevelUpResponse{}, err
 	}
 	return dto.SkillLevelUpResponse{Result: true}, nil
