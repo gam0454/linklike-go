@@ -439,6 +439,9 @@ func (s *CircleService) SetCreate(u *userdata.User, req *dto.CircleSetCreateRequ
 	if err != nil {
 		return dto.CircleSetCreateResponse{}, err
 	}
+	if err := checkNGWords(s.store, "circle/set_create", g.GuildName, g.GuildComment); err != nil {
+		return dto.CircleSetCreateResponse{}, err
+	}
 	for attempt := 0; ; attempt++ {
 		c := &userdata.Circle{
 			ID:               util.NewUUID(),
@@ -485,6 +488,9 @@ func (s *CircleService) SetSetting(u *userdata.User, req *dto.CircleSetSettingRe
 	}
 	g, err := guildSetting("circle/set_setting", req.GuildSetting)
 	if err != nil {
+		return circleResult(false), err
+	}
+	if err := checkNGWords(s.store, "circle/set_setting", g.GuildName, g.GuildComment); err != nil {
 		return circleResult(false), err
 	}
 	c.Name, c.Comment, c.IconParts = g.GuildName, g.GuildComment, g.GuildIconPartsInfo
@@ -869,6 +875,8 @@ func (s *CircleService) SetChatMessage(u *userdata.User, req *dto.CircleSetChatM
 	t := enums.ChatTypeMessage
 	if s.isEmoji(msg.ChatComment) {
 		t = enums.ChatTypeEmoji
+	} else if err := checkNGWords(s.store, "circle/set_chat_message", msg.ChatComment); err != nil {
+		return dto.CircleSetChatMessageResponse{}, err
 	}
 	err = s.users.AddCircleChat(systemChat(c, t, u.ID, msg.ChatComment))
 	return dto.CircleSetChatMessageResponse{ChatComment: msg.ChatComment}, err

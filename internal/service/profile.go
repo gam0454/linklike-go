@@ -516,6 +516,9 @@ func (s *ProfileService) SetName(u *userdata.User, req *dto.ProfileSetNameReques
 	if name == "" {
 		return dto.ProfileSetNameResponse{}, fmt.Errorf("empty name: %w", ErrBadRequest)
 	}
+	if err := checkNGWords(s.store, "profile/set_name", name); err != nil {
+		return dto.ProfileSetNameResponse{}, err
+	}
 	u.Name = name
 	if err := s.users.UpdateUser(u); err != nil {
 		return dto.ProfileSetNameResponse{}, err
@@ -523,9 +526,12 @@ func (s *ProfileService) SetName(u *userdata.User, req *dto.ProfileSetNameReques
 	return dto.ProfileSetNameResponse{Result: true}, nil
 }
 
-// SetComment sets u's profile comment. The client checks the length and
-// wording; an empty comment clears it.
+// SetComment sets u's profile comment; an empty comment clears it. The
+// client checks the length; a comment with an NG word is refused.
 func (s *ProfileService) SetComment(u *userdata.User, req *dto.ProfileSetCommentRequest) (dto.ProfileSetCommentResponse, error) {
+	if err := checkNGWords(s.store, "profile/set_comment", req.Comment); err != nil {
+		return dto.ProfileSetCommentResponse{}, err
+	}
 	u.Comment = req.Comment
 	if err := s.users.UpdateUser(u); err != nil {
 		return dto.ProfileSetCommentResponse{}, err

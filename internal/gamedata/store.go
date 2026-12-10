@@ -179,6 +179,7 @@ type Store struct {
 	Archives        *ArchiveStore
 	Withstations    *WithstationStore
 	ArchiveDetails  map[string]*ArchiveDetail // by archives_id; see cmd/archivedetail
+	NGWords         []string                  // words players may not use; see loadNGWords
 }
 
 // loadOrdered loads a masterdata table into an insertion-ordered map keyed by key(row).
@@ -230,6 +231,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if s.Withstations, err = loadWithstations(dbPath); err != nil {
+		return nil, err
+	}
+	if s.NGWords, err = loadNGWords(dbPath); err != nil {
 		return nil, err
 	}
 	if s.ArchiveDetails, err = loadArchiveDetails(dbPath); err != nil {
