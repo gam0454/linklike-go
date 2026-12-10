@@ -98,6 +98,10 @@ func TestFanLevels(t *testing.T) {
 	if f := fans[1022]; f.MemberLevel != 1 || f.MemberExp != 0 {
 		t.Fatalf("other character changed: %+v", f)
 	}
+	// The fan level sums the member levels: 3 (1021) + 1 (1022), guests not counted.
+	if got, err := fan.TotalLevel(a); err != nil || got != 4 {
+		t.Fatalf("total level = %d, %v; want 4", got, err)
+	}
 
 	info, err := profiles.GetFanLevelInfo(a, &dto.ProfileGetFanLevelInfoRequest{PlayerID: "PLAYER_A"})
 	if err != nil {

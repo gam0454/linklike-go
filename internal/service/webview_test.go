@@ -25,7 +25,7 @@ func TestWebviewLiveLogin(t *testing.T) {
 	if _, err := s.LiveLogin(&dto.WebviewLiveLoginRequest{PlayerID: "WEB1", Password: "pw"}); !errors.As(err, &apiErr) {
 		t.Fatal("logged in without a password set:", err)
 	}
-	if err := NewAccountService(users).SetTransferPassword(u, "pw"); err != nil {
+	if err := NewAccountService(nil, users).SetTransferPassword(u, "pw"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.LiveLogin(&dto.WebviewLiveLoginRequest{PlayerID: "WEB1", Password: "bad"}); !errors.As(err, &apiErr) {

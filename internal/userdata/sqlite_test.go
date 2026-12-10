@@ -20,7 +20,7 @@ func openTemp(t *testing.T) (*SQLiteStore, string) {
 
 func sampleUser(player, device string) *NewUser {
 	return &NewUser{
-		User: User{PlayerID: player, DeviceSpecificID: device, Name: "そよ", FanLevel: 10, JewelFree: 5},
+		User: User{PlayerID: player, DeviceSpecificID: device, Name: "そよ", JewelFree: 5},
 		Cards: []Card{
 			{CardDatasID: 100, StyleLevel: 1, LimitBreakTimes: 4},
 			{CardDatasID: 200, StyleLevel: 2, LimitBreakTimes: 0},

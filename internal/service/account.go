@@ -12,6 +12,7 @@ import (
 
 	"link-like-lovelive/internal/dto"
 	"link-like-lovelive/internal/enums"
+	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
 )
@@ -29,10 +30,13 @@ const (
 // password can take the account over to another device with player id +
 // password (account/connect). Everyone else just plays on the account their
 // device id created.
-type AccountService struct{ users userdata.Store }
+type AccountService struct {
+	users userdata.Store
+	fan   *FanLevelService
+}
 
-func NewAccountService(users userdata.Store) *AccountService {
-	return &AccountService{users: users}
+func NewAccountService(store *gamedata.Store, users userdata.Store) *AccountService {
+	return &AccountService{users: users, fan: NewFanLevelService(store, users)}
 }
 
 // SetConnectData is account/set_connect_data: the player sets (or replaces)
@@ -98,12 +102,16 @@ func (s *AccountService) Connect(_ *userdata.User, req *dto.ConnectRequest) (dto
 		return dto.ConnectResponse{}, err
 	}
 	log.Printf("account %s transferred to device %s", u.PlayerID, newDeviceID)
+	level, err := s.fan.TotalLevel(u)
+	if err != nil {
+		return dto.ConnectResponse{}, err
+	}
 	return dto.ConnectResponse{
 		PlayerID:         u.PlayerID,
 		DeviceSpecificID: newDeviceID,
 		SessionToken:     util.NewUUID(),
 		PlayerName:       u.Name,
-		PlayerLevel:      int64(u.FanLevel),
+		PlayerLevel:      int64(level),
 	}, nil
 }
 
@@ -162,7 +170,11 @@ func (s *AccountService) GetConnectUser(_ *userdata.User, req *dto.GetConnectUse
 	if err != nil {
 		return dto.GetConnectUserResponse{}, err
 	}
-	return dto.GetConnectUserResponse{PlayerID: u.PlayerID, PlayerName: u.Name, PlayerLevel: int64(u.FanLevel)}, nil
+	level, err := s.fan.TotalLevel(u)
+	if err != nil {
+		return dto.GetConnectUserResponse{}, err
+	}
+	return dto.GetConnectUserResponse{PlayerID: u.PlayerID, PlayerName: u.Name, PlayerLevel: int64(level)}, nil
 }
 
 // GetConnectData is account/get_connect_data: the takeover methods u has

@@ -56,6 +56,11 @@ func withUser(sessions *service.SessionService, next http.Handler) http.Handler 
 		if deviceID != "" && !middleware.IsPreLogin(r) {
 			if u, err := sessions.Lookup(deviceID); err == nil && u != nil {
 				setUserHeaders(w.Header(), u)
+				if lv, err := sessions.FanLevel(u); err == nil {
+					w.Header()["fan_level"] = []string{strconv.Itoa(lv)}
+				} else {
+					log.Printf("fan level of user %d: %v", u.ID, err)
+				}
 				if st, err := sessions.StaminaHeader(u); err == nil {
 					w.Header()["user_stamina"] = []string{st}
 				} else {
@@ -74,7 +79,6 @@ func withUser(sessions *service.SessionService, next http.Handler) http.Handler 
 func setUserHeaders(h http.Header, u *userdata.User) {
 	// Lower-case names set directly (not canonicalised), like middleware.Global.
 	h["name"] = []string{base64.StdEncoding.EncodeToString([]byte(u.Name))}
-	h["fan_level"] = []string{strconv.Itoa(u.FanLevel)}
 	h["jewel_free"] = []string{strconv.FormatInt(u.JewelFree, 10)}
 	h["jewel_paid_apple"] = []string{strconv.FormatInt(u.JewelPaidApple, 10)}
 	h["jewel_paid_google"] = []string{strconv.FormatInt(u.JewelPaidGoogle, 10)}

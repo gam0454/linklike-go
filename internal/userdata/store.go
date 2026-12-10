@@ -34,7 +34,6 @@ type User struct {
 	DeviceSpecificID string
 	Name             string
 	Comment          string
-	FanLevel         int
 	JewelFree        int64
 	JewelPaidApple   int64
 	JewelPaidGoogle  int64

@@ -21,7 +21,7 @@ func newUserScan(u *User) *userScan { return &userScan{u: u} }
 
 func (s *userScan) dests() []any {
 	u := s.u
-	return []any{&u.ID, &u.PlayerID, &u.DeviceSpecificID, &u.Name, &u.Comment, &u.FanLevel,
+	return []any{&u.ID, &u.PlayerID, &u.DeviceSpecificID, &u.Name, &u.Comment,
 		&u.JewelFree, &u.JewelPaidApple, &u.JewelPaidGoogle, &s.terms, &s.created, &s.lastLogin}
 }
 

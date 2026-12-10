@@ -22,7 +22,7 @@ func TestConnectTransfersAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewAccountService(users)
+	s := NewAccountService(nil, users)
 
 	authcode := enums.ProviderAuthcode
 	google := enums.ProviderGoogle

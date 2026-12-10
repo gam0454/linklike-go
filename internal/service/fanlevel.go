@@ -77,6 +77,23 @@ func (s *FanLevelService) Levels(u *userdata.User) (map[int]CharacterFan, int, e
 	return out, seasonID, nil
 }
 
+// TotalLevel is u's fan level: the sum of every member's fan level (the
+// fan_level header, the player level of account takeovers).
+func (s *FanLevelService) TotalLevel(u *userdata.User) (int, error) {
+	if s.store == nil || s.store.Characters == nil {
+		return 0, nil
+	}
+	exp, err := s.users.FanExperience(u.ID, 0)
+	if err != nil {
+		return 0, err
+	}
+	total := 0
+	for _, id := range s.Characters() {
+		total += s.store.MemberFanLevel(exp[id].Member)
+	}
+	return total, nil
+}
+
 // AddPoint grants point fan points with characterID in the current season.
 // Nothing calls it yet: wire it into the APIs that earn fan points (With×MEETS,
 // Fes×LIVE, new cards, evolution, limit break, point stock) as they are added.

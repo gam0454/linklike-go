@@ -16,7 +16,7 @@ type WebviewService struct {
 }
 
 func NewWebviewService(store *gamedata.Store, users userdata.Store) *WebviewService {
-	return &WebviewService{store: store, accounts: NewAccountService(users)}
+	return &WebviewService{store: store, accounts: NewAccountService(store, users)}
 }
 
 // LiveLogin is webview/live/login: a player signs in to the live web page

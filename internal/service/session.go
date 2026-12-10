@@ -14,8 +14,7 @@ import (
 )
 
 // What a new account starts with. Like an official new account: no
-// SIsCa, every member at fan level 1 (the fan_level header is their sum)
-// and one untrained starter card each.
+// SIsCa and one untrained starter card per member.
 const (
 	defaultName     = "そよ"
 	defaultComment  = "よろしくお願いします！"
@@ -39,10 +38,16 @@ var defaultDeckCards = []int{10413030, 10423030, 10433030, 10313050, 10323050, 1
 type SessionService struct {
 	store *gamedata.Store
 	users userdata.Store
+	fan   *FanLevelService
 }
 
 func NewSessionService(store *gamedata.Store, users userdata.Store) *SessionService {
-	return &SessionService{store: store, users: users}
+	return &SessionService{store: store, users: users, fan: NewFanLevelService(store, users)}
+}
+
+// FanLevel is u's fan level for the fan_level header.
+func (s *SessionService) FanLevel(u *userdata.User) (int, error) {
+	return s.fan.TotalLevel(u)
 }
 
 // StaminaHeader is u's stamina as the user_stamina header (JSON).
@@ -112,13 +117,11 @@ func (s *SessionService) Create(deviceID, playerID string) (*userdata.User, erro
 
 func (s *SessionService) newUser(deviceID string) *userdata.NewUser {
 	var cards []userdata.Card
-	members := map[int]bool{}
 	for _, id := range starterCards {
 		c := s.store.CardData(id)
 		if c == nil || !s.store.IsMemberCard(c) {
 			continue
 		}
-		members[c.CharactersID] = true
 		// Untrained: style level 1, never limit broken, skills at level 1.
 		cards = append(cards, userdata.Card{CardDatasID: id, StyleLevel: 1})
 	}
@@ -136,7 +139,6 @@ func (s *SessionService) newUser(deviceID string) *userdata.NewUser {
 			DeviceSpecificID: deviceID,
 			Name:             defaultName,
 			Comment:          defaultComment,
-			FanLevel:         len(members),
 		},
 		Cards:     cards,
 		Decks:     []userdata.Deck{deck},

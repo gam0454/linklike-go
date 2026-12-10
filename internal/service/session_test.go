@@ -33,7 +33,7 @@ func TestNewUserStartsLikeOfficial(t *testing.T) {
 			t.Errorf("card = %+v", c)
 		}
 	}
-	if u := nu.User; u.JewelFree != 0 || u.JewelPaidApple != 0 || u.JewelPaidGoogle != 0 || u.FanLevel != 2 {
+	if u := nu.User; u.JewelFree != 0 || u.JewelPaidApple != 0 || u.JewelPaidGoogle != 0 {
 		t.Errorf("user = %+v", u)
 	}
 	if len(nu.FanPoints) != 2 || nu.FanPoints[0].Point != 10 || nu.FanPoints[0].EarnType != int(enums.FanlevelPointEarnTypeNewCard) {

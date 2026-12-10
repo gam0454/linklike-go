@@ -136,7 +136,7 @@ func TestCommonMissions(t *testing.T) {
 
 func TestAccountConnectData(t *testing.T) {
 	users, u := openMiscTest(t)
-	s := NewAccountService(users)
+	s := NewAccountService(nil, users)
 	if r, err := s.GetConnectData(u); err != nil || len(r.AccountConnectDataList) != 0 {
 		t.Fatal(r, err)
 	}

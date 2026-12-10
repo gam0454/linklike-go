@@ -674,6 +674,9 @@ var migrations = []string{
 		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 		left_at INTEGER NOT NULL
 	);`,
+	// 44: the fan level is the sum of the member fan levels, computed from
+	// the fan points; the stored copy is never read.
+	`ALTER TABLE users DROP COLUMN fan_level;`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix
@@ -769,11 +772,11 @@ func boolInt(b bool) int {
 	return 0
 }
 
-const userColumns = `id, player_id, device_specific_id, name, comment, fan_level,
+const userColumns = `id, player_id, device_specific_id, name, comment,
 	jewel_free, jewel_paid_apple, jewel_paid_google, terms_approved, created_at, last_login_at`
 
 // userColumnsQualified is userColumns for a query that aliases users as u.
-const userColumnsQualified = `u.id, u.player_id, u.device_specific_id, u.name, u.comment, u.fan_level,
+const userColumnsQualified = `u.id, u.player_id, u.device_specific_id, u.name, u.comment,
 	u.jewel_free, u.jewel_paid_apple, u.jewel_paid_google, u.terms_approved, u.created_at, u.last_login_at`
 
 func (s *SQLiteStore) UserByDeviceID(deviceID string) (*User, error) {
@@ -797,7 +800,7 @@ func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var terms int
 	var created, lastLogin int64
-	if err := row.Scan(&u.ID, &u.PlayerID, &u.DeviceSpecificID, &u.Name, &u.Comment, &u.FanLevel,
+	if err := row.Scan(&u.ID, &u.PlayerID, &u.DeviceSpecificID, &u.Name, &u.Comment,
 		&u.JewelFree, &u.JewelPaidApple, &u.JewelPaidGoogle, &terms, &created, &lastLogin); err != nil {
 		return nil, err
 	}
@@ -818,10 +821,10 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 	}
 	defer tx.Rollback()
 
-	res, err := tx.Exec(`INSERT INTO users (player_id, device_specific_id, name, comment, fan_level,
+	res, err := tx.Exec(`INSERT INTO users (player_id, device_specific_id, name, comment,
 		jewel_free, jewel_paid_apple, jewel_paid_google, terms_approved, created_at, last_login_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		u.PlayerID, u.DeviceSpecificID, u.Name, u.Comment, u.FanLevel,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		u.PlayerID, u.DeviceSpecificID, u.Name, u.Comment,
 		u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, boolInt(u.TermsApproved), ms(now), ms(now))
 	if err != nil {
 		return nil, err
@@ -873,10 +876,10 @@ func (s *SQLiteStore) CreateUser(nu *NewUser) (*User, error) {
 }
 
 func (s *SQLiteStore) UpdateUser(u *User) error {
-	res, err := s.db.Exec(`UPDATE users SET name = ?, comment = ?, fan_level = ?,
+	res, err := s.db.Exec(`UPDATE users SET name = ?, comment = ?,
 		jewel_free = ?, jewel_paid_apple = ?, jewel_paid_google = ?, terms_approved = ?, last_login_at = ?
 		WHERE id = ?`,
-		u.Name, u.Comment, u.FanLevel, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle,
+		u.Name, u.Comment, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle,
 		boolInt(u.TermsApproved), ms(u.LastLoginAt), u.ID)
 	if err != nil {
 		return err
@@ -1107,7 +1110,7 @@ func (s *SQLiteStore) MemberFanRanking(characterID, limit int) ([]RankedUser, er
 		var r RankedUser
 		var terms int
 		var created, lastLogin int64
-		if err := rows.Scan(&r.ID, &r.PlayerID, &r.DeviceSpecificID, &r.Name, &r.Comment, &r.FanLevel,
+		if err := rows.Scan(&r.ID, &r.PlayerID, &r.DeviceSpecificID, &r.Name, &r.Comment,
 			&r.JewelFree, &r.JewelPaidApple, &r.JewelPaidGoogle, &terms, &created, &lastLogin, &r.MemberExp); err != nil {
 			return nil, err
 		}
@@ -3464,7 +3467,7 @@ func (s *SQLiteStore) linkedUsers(query string, args ...any) ([]Link, error) {
 		var l Link
 		var terms int
 		var created, lastLogin, at int64
-		if err := rows.Scan(&l.User.ID, &l.User.PlayerID, &l.User.DeviceSpecificID, &l.User.Name, &l.User.Comment, &l.User.FanLevel,
+		if err := rows.Scan(&l.User.ID, &l.User.PlayerID, &l.User.DeviceSpecificID, &l.User.Name, &l.User.Comment,
 			&l.User.JewelFree, &l.User.JewelPaidApple, &l.User.JewelPaidGoogle, &terms, &created, &lastLogin, &l.ID, &at); err != nil {
 			return nil, err
 		}

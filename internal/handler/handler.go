@@ -19,7 +19,7 @@ func New(store *gamedata.Store, users userdata.Store) http.Handler {
 	profiles := service.NewProfileService(store, users, fan)
 	mux := http.NewServeMux()
 
-	registerAccount(mux, users)
+	registerAccount(mux, store, users)
 	registerActivityRecord(mux, store, users)
 	registerAnnounce(mux)
 	withstations := service.NewWithstationService(store, users, fan)
