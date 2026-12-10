@@ -321,7 +321,7 @@ func (s *RhythmGameService) GrandPrixSetStartLive(u *userdata.User, req *dto.Rhy
 		FriendCardPlayerID:   req.FriendCardPlayerID,
 		FriendCardID:         req.FriendCardID,
 		GrandPrixSeriesID:    st.ID,
-	}, nil)
+	})
 }
 
 // GrandPrixSetFinishLive ends the grand prix live started with

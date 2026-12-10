@@ -1813,18 +1813,8 @@ func (s *SQLiteStore) GrantMissionRewards(userID int64, g *MissionGrant) error {
 	return tx.Commit()
 }
 
-func (s *SQLiteStore) StartLive(userID int64, l *Live, stamina *Stamina) error {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if stamina != nil {
-		if err := setStamina(tx, userID, stamina); err != nil {
-			return err
-		}
-	}
-	_, err = tx.Exec(`INSERT INTO user_rhythm_live (user_id, music_id, difficulty, deck_no,
+func (s *SQLiteStore) StartLive(userID int64, l *Live) error {
+	_, err := s.db.Exec(`INSERT INTO user_rhythm_live (user_id, music_id, difficulty, deck_no,
 			stamina_magnification, friend_card_player_id, friend_card_id, started_at, grand_prix_series_id)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET music_id = excluded.music_id, difficulty = excluded.difficulty,
@@ -1833,10 +1823,7 @@ func (s *SQLiteStore) StartLive(userID int64, l *Live, stamina *Stamina) error {
 			started_at = excluded.started_at, grand_prix_series_id = excluded.grand_prix_series_id`,
 		userID, l.MusicID, l.Difficulty, l.DeckNo, l.StaminaMagnification, l.FriendCardPlayerID, l.FriendCardID, ms(time.Now()),
 		l.GrandPrixSeriesID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 func (s *SQLiteStore) CurrentLive(userID int64) (*Live, error) {
@@ -1868,6 +1855,11 @@ func (s *SQLiteStore) SaveLiveResult(userID int64, r *LiveResult) error {
 		return err
 	}
 	defer tx.Rollback()
+	if r.Stamina != nil {
+		if err := setStamina(tx, userID, r.Stamina); err != nil {
+			return err
+		}
+	}
 
 	m := r.Music
 	if _, err := tx.Exec(`INSERT INTO user_rhythm_musics (user_id, music_id, mastery_level, mastery_exp,

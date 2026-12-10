@@ -30,6 +30,28 @@ const (
 	rhythmGameAFKRestricted = 1
 )
 
+// playPoints is the play points (quest stamina, プレイPt.) a finished live
+// spends and the stamina after them (nil when none): the rate × 10 points
+// set_start chose, or if u has fewer, what u has down to a multiple of 10
+// (25 points at rate 10 spend 20). A retired live spends nothing, and a
+// grand prix live has no rate to pay.
+func (s *RhythmGameService) playPoints(u *userdata.User, live *userdata.Live, now time.Time) (int64, *userdata.Stamina, error) {
+	want := int64(live.StaminaMagnification * rhythmGamePointsPerRate)
+	if live.GrandPrixSeriesID != 0 || want <= 0 {
+		return 0, nil, nil
+	}
+	cur, err := currentStamina(s.users, u, now)
+	if err != nil {
+		return 0, nil, err
+	}
+	paid := min(want, cur.Now/rhythmGamePointsPerRate*rhythmGamePointsPerRate)
+	if paid <= 0 {
+		return 0, nil, nil
+	}
+	st := cur.spent(paid, now)
+	return paid, &st, nil
+}
+
 // rhythmGameCoefficients is a live's reward coefficients: drops (the
 // client's reward coefficient) and mastery experience (consumed points).
 // A grand prix live has no drops and its mastery is not multiplied.

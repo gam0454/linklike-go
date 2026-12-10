@@ -586,6 +586,8 @@ type LiveResult struct {
 	State         RhythmGameState
 	Missions      []Mission
 	Items         []Item
+	// Stamina is the stamina after the live's play points, or nil.
+	Stamina *Stamina
 }
 
 // IconFrame is an owned profile icon frame (iconframe.tsv id).
@@ -773,7 +775,7 @@ type Store interface {
 
 	// StartLive records l as the user's live in progress, replacing any
 	// unfinished one.
-	StartLive(userID int64, l *Live, stamina *Stamina) error // stamina: the stamina after the start's cost, or nil
+	StartLive(userID int64, l *Live) error
 	// CurrentLive returns the live in progress; ErrNotFound if there is none.
 	CurrentLive(userID int64) (*Live, error)
 	// EndLive forgets the live in progress.

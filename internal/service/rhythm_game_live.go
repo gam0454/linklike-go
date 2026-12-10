@@ -108,6 +108,15 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 	}
 	scoreBefore.Difficulty = live.Difficulty
 	now := time.Now()
+	paid, stamina, err := s.playPoints(u, live, now)
+	if err != nil {
+		return resp, err
+	}
+	if live.GrandPrixSeriesID == 0 {
+		paidLive := *live
+		paidLive.StaminaMagnification = int(paid / rhythmGamePointsPerRate)
+		live = &paidLive
+	}
 	dropCoef, masteryCoef := rhythmGameCoefficients(live)
 	rates, applied := rhythmGameCampaigns(s.store, now)
 	if live.GrandPrixSeriesID != 0 {
@@ -215,9 +224,15 @@ func (s *RhythmGameService) finish(u *userdata.User, live *userdata.Live, req *d
 		State:         newState,
 		Missions:      s.stepUpProgress(missionsBefore, live, req, cleared, status, score),
 		Items:         items,
+		Stamina:       stamina,
 	}
 	if err := s.users.SaveLiveResult(u.ID, result); err != nil {
 		return resp, err
+	}
+	if paid > 0 {
+		if err := addChapterProgress(s.store, s.users, u, chapterConditionUsePlayPoint, paid); err != nil {
+			return resp, err
+		}
 	}
 	if err := addBoxDropChances(s.store, s.users, u, now); err != nil {
 		return resp, err
