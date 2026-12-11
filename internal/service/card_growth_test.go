@@ -62,12 +62,12 @@ func cardGrowthTest(t *testing.T) (*CardService, userdata.Store, *userdata.User)
 
 func TestCardSkillLevelUp(t *testing.T) {
 	s, users, u := cardGrowthTest(t)
-	// 2 + 3 + 4 = 9 of the 10 item 7: up to level 4.
+	// 2 + 3 + 4 = 9 of the 10 item 7 pay up to level 4, but the cap is 10.
 	c, err := s.CheckSkillLevelUp(u, &dto.CheckSkillLevelUpRequest{DCardDatasID: "card-uid", SkillType: cardSkillSkill})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.IsPossible || c.CurrentSkillLevel != 1 || c.SelectableMaxLevel != 4 || len(c.RequiredItemList) != 9 ||
+	if !c.IsPossible || c.CurrentSkillLevel != 1 || c.SelectableMaxLevel != 10 || len(c.RequiredItemList) != 9 ||
 		c.RequiredItemList[0].CostItemID1 != 7 || c.RequiredItemList[0].CostNum1 != 2 ||
 		len(c.UserItemList) != 1 || c.UserItemList[0].OwnNum != 10 {
 		t.Fatalf("check = %+v", c)

@@ -138,10 +138,11 @@ func checkSkillType(t int) error {
 	return nil
 }
 
-// CheckSkillLevelUp tells how far u can raise a card's special appeal or
-// skill: up to its max skill level (10 plus its limit breaks) and as far
-// as u's items pay for (cardskilllevelupmaterials.tsv), with each level's
-// items.
+// CheckSkillLevelUp tells how far a card's special appeal or skill can go
+// (its max skill level, 10 plus its limit breaks, whatever u's items pay
+// for, as the official server sent 10 to a player without the items) and
+// each level's items (cardskilllevelupmaterials.tsv). It is possible when
+// u's items pay for at least the next level.
 func (s *CardService) CheckSkillLevelUp(u *userdata.User, req *dto.CheckSkillLevelUpRequest) (dto.CheckSkillLevelUpResponse, error) {
 	if err := checkSkillType(req.SkillType); err != nil {
 		return dto.CheckSkillLevelUpResponse{}, err
@@ -158,7 +159,7 @@ func (s *CardService) CheckSkillLevelUp(u *userdata.User, req *dto.CheckSkillLev
 	return dto.CheckSkillLevelUpResponse{
 		IsPossible:         g.payable > 0,
 		CurrentSkillLevel:  int64(cur),
-		SelectableMaxLevel: int64(cur + g.payable),
+		SelectableMaxLevel: int64(cardSkillLevelMax(owned)),
 		UserItemList:       g.userItems(),
 		RequiredItemList:   g.required,
 	}, nil
