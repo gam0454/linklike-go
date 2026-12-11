@@ -182,6 +182,7 @@ type Store struct {
 	Withstations    *WithstationStore
 	ArchiveDetails  map[string]*ArchiveDetail // by archives_id; see cmd/archivedetail
 	NGWords         []string                  // words players may not use; see loadNGWords
+	ResVersions     map[string]string         // x-res-version by client version; see loadResVersions
 }
 
 // loadOrdered loads a masterdata table into an insertion-ordered map keyed by key(row).
@@ -239,6 +240,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		return nil, err
 	}
 	if s.ArchiveDetails, err = loadArchiveDetails(dbPath); err != nil {
+		return nil, err
+	}
+	if s.ResVersions, err = loadResVersions(dbPath); err != nil {
 		return nil, err
 	}
 

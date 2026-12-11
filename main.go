@@ -71,7 +71,7 @@ func main() {
 	var h http.Handler = handler.New(store, users)
 	h = middleware.CORS(h)
 	h = middleware.Recover(h)
-	h = middleware.Global(middleware.Config{DumpResponse: *dump}, h)
+	h = middleware.Global(middleware.Config{DumpResponse: *dump, ResVersions: store.ResVersions}, h)
 
 	log.Printf("listening on %s", *addr)
 	log.Fatal(http.ListenAndServe(*addr, h))

@@ -24,6 +24,10 @@ type Config struct {
 	// ./request.txt, like the Java filter did (handy while reverse-engineering
 	// the client; disable in production).
 	DumpResponse bool
+	// ResVersions replaces the x-res-version sent to the given client versions
+	// (e.g. "5.1.0" -> a signature of a rebuilt asset catalog). The catalog's
+	// key includes the client version, so a signature fits one version only.
+	ResVersions map[string]string
 }
 
 const (
@@ -31,7 +35,10 @@ const (
 	userStamina  = `{"stamina_now":100,"stamina_max":100,"stamina_recovery_time":"2026-04-07T17:43:52.923171026Z"}`
 )
 
-func resVersion(clientVersion string) string {
+func resVersion(clientVersion string, overrides map[string]string) string {
+	if v, ok := overrides[clientVersion]; ok {
+		return v
+	}
 	switch clientVersion {
 	case "1.11.0":
 		return "R2403040@C8B3mT7Er6t6BOg7fPu69LDkIg=="
@@ -62,9 +69,9 @@ var preLoginPaths = map[string]bool{
 func IsPreLogin(r *http.Request) bool { return preLoginPaths[r.URL.Path] }
 
 // addBaseHeaders sets the headers every response carries.
-func addBaseHeaders(h http.Header, clientVersion string) {
+func addBaseHeaders(h http.Header, clientVersion string, resVersions map[string]string) {
 	setRaw(h, "server", "Google Frontend")
-	setRaw(h, "x-res-version", resVersion(clientVersion))
+	setRaw(h, "x-res-version", resVersion(clientVersion, resVersions))
 	// Java's RFC_1123_DATE_TIME does not zero-pad the day of month.
 	setRaw(h, "x-server-date", time.Now().UTC().Format("Mon, 2 Jan 2006 15:04:05")+" GMT")
 }
@@ -159,7 +166,7 @@ func Global(cfg Config, next http.Handler) http.Handler {
 		rec := &bufferedResponse{w: w, chunked: preLogin}
 		// Java threw an NPE (-> 500) when x-client-version was missing; here a
 		// missing header simply selects the default resource version.
-		addBaseHeaders(rec.Header(), r.Header.Get("x-client-version"))
+		addBaseHeaders(rec.Header(), r.Header.Get("x-client-version"), cfg.ResVersions)
 		if !preLogin {
 			addSessionHeaders(rec.Header())
 		}
