@@ -133,6 +133,41 @@ func TestLoginBonus(t *testing.T) {
 	}
 }
 
+// After the last regular login bonus ends it stays open, looping, until
+// another starts.
+func TestLoginBonusKeptOpen(t *testing.T) {
+	s, _, u, db, store := loginBonusTest(t)
+	now := time.Now()
+	store.LoginBonuses = []gamedata.LoginBonusesRecord{
+		{ID: 100, Name: "古い", LoginBonusRewardSeriesID: 101, IsLoop: 1, StartTime: now.Add(-3 * time.Hour), EndTime: now.Add(-2 * time.Hour)},
+		{ID: 101, Name: "定常2", LoginBonusRewardSeriesID: 101, IsLoop: 1, StartTime: now.Add(-2 * time.Hour), EndTime: now.Add(-time.Hour)},
+		{ID: 102, Name: "未来", LoginBonusRewardSeriesID: 101, IsLoop: 1, StartTime: now.Add(time.Hour), EndTime: now.Add(2 * time.Hour)},
+	}
+	store.EventLoginBonuses = nil
+	if has, err := s.HasLoginBonus(u); err != nil || !has {
+		t.Fatalf("has = %v, %v", has, err)
+	}
+	got, err := s.GetLoginBonus(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.LoginBonusList) != 1 || got.LoginBonusList[0].LoginBonusID != 101 ||
+		!got.LoginBonusList[0].EndTime.Equal(keptRegularLoginBonusEnd) || fmtFlags(dayFlags(got.LoginBonusList[0])) != "N--" {
+		t.Fatalf("kept open = %+v", got)
+	}
+	for _, want := range []string{"gN-", "ggN", "N--"} {
+		nextGameDay(t, db)
+		if got, _ = s.GetLoginBonus(u); fmtFlags(dayFlags(got.LoginBonusList[0])) != want {
+			t.Fatalf("got %+v, want %s", got, want)
+		}
+	}
+	// Once a newer one is open, only it is listed.
+	store.LoginBonuses[2].StartTime = now.Add(-time.Minute)
+	if got, _ = s.GetLoginBonus(u); len(got.LoginBonusList) != 1 || got.LoginBonusList[0].LoginBonusID != 102 {
+		t.Fatalf("newer = %+v", got)
+	}
+}
+
 func fmtFlags(f []string) string {
 	out := ""
 	for _, s := range f {
@@ -162,5 +197,31 @@ func TestPresentSticker(t *testing.T) {
 	}
 	if st, _ := users.Stickers(u.ID); len(st) != 1 {
 		t.Fatalf("stickers = %+v", st)
+	}
+}
+
+// user/login sends is_login_bonus_receive false only while there is a login
+// bonus to get today, since false sends the client to get_login_bonus.
+func TestLoginBonusReceive(t *testing.T) {
+	s, users, u, sqlDB, store := loginBonusTest(t)
+	login := NewUserService(store, NewSessionService(store, users), users)
+	got, err := login.Login(u, &dto.UserLoginRequest{DeviceSpecificID: u.DeviceSpecificID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.IsLoginBonusReceive {
+		t.Fatal("receive before getting today's bonus")
+	}
+	if _, err := s.GetLoginBonus(u); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = login.Login(u, &dto.UserLoginRequest{DeviceSpecificID: u.DeviceSpecificID}); !got.IsLoginBonusReceive {
+		t.Fatal("not receive after getting it")
+	}
+	// None open: true, so the client does not ask for an empty list.
+	store.LoginBonuses, store.EventLoginBonuses = nil, nil
+	nextGameDay(t, sqlDB)
+	if got, _ = login.Login(u, &dto.UserLoginRequest{DeviceSpecificID: u.DeviceSpecificID}); !got.IsLoginBonusReceive {
+		t.Fatal("not receive with no login bonus")
 	}
 }

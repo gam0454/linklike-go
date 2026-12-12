@@ -15,13 +15,14 @@ import (
 const pushDeviceToken = "cZTwflXiTGCvgB-oRXDBxC:APA91bGxZDnsXgvZ4xCfAQOMFeCqxligWKiGUNoxo0vARHDxwvQPfmvIDh_ROqXCOWL63k04n6AvVjCSECCTzub7eeNT3wiP1NQxoDdRLz4cfV26TkocLyI"
 
 type UserService struct {
-	store    *gamedata.Store
-	sessions *SessionService
-	users    userdata.Store
+	store      *gamedata.Store
+	sessions   *SessionService
+	users      userdata.Store
+	loginBonus *LoginBonusService
 }
 
 func NewUserService(store *gamedata.Store, sessions *SessionService, users userdata.Store) *UserService {
-	return &UserService{store: store, sessions: sessions, users: users}
+	return &UserService{store: store, sessions: sessions, users: users, loginBonus: NewLoginBonusService(store, users)}
 }
 
 // Login answers "registered" for a known account and "temporary" (start the
@@ -77,12 +78,19 @@ func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.Us
 	if err != nil {
 		return dto.UserLoginResponse{}, err
 	}
+	// false sends the client to home/get_login_bonus, which must then list
+	// one, so it is false only while there is one to get today (the
+	// official server sent false on the day's first login).
+	hasBonus, err := s.loginBonus.HasLoginBonus(u)
+	if err != nil {
+		return dto.UserLoginResponse{}, err
+	}
 	return dto.UserLoginResponse{
 		Type:                    enums.UserTypeRegisterd,
 		SessionToken:            util.NewUUID(),
 		IsTutorial:              inTutorial,
 		IsTermUpdate:            false,
-		IsLoginBonusReceive:     true,
+		IsLoginBonusReceive:     !hasBonus,
 		PushDeviceToken:         pushDeviceToken,
 		SiscaProductIDList:      []string{},
 		MembershipProductIDList: []string{},

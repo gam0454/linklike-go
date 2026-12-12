@@ -33,13 +33,32 @@ type loginBonus struct {
 	event      bool
 }
 
+// keptRegularLoginBonusEnd is the end time sent for a regular login bonus
+// kept open past its own end: the one the official server sent for the
+// first regular login bonus (101001), which was meant to last.
+var keptRegularLoginBonusEnd = time.Date(2030, 12, 31, 14, 59, 59, 0, time.UTC)
+
 // open lists the login bonuses open at now: regular ones, then events.
+// With no regular one open, the last one to start stays open (the
+// service ended, and the client needs a login bonus to show when there
+// is one to get).
 func (s *LoginBonusService) open(now time.Time) []loginBonus {
 	var out []loginBonus
-	for _, r := range s.store.LoginBonuses {
+	var last *gamedata.LoginBonusesRecord
+	for i, r := range s.store.LoginBonuses {
 		if !now.Before(r.StartTime) && now.Before(r.EndTime) {
 			out = append(out, loginBonus{id: r.ID, series: r.LoginBonusRewardSeriesID, name: r.Name, loop: r.IsLoop == 1, start: r.StartTime, end: r.EndTime})
 		}
+		if !now.Before(r.StartTime) && (last == nil || !r.StartTime.Before(last.StartTime)) {
+			last = &s.store.LoginBonuses[i]
+		}
+	}
+	if len(out) == 0 && last != nil {
+		end := last.EndTime
+		if end.Before(keptRegularLoginBonusEnd) {
+			end = keptRegularLoginBonusEnd
+		}
+		out = append(out, loginBonus{id: last.ID, series: last.LoginBonusRewardSeriesID, name: last.Name, loop: last.IsLoop == 1, start: last.StartTime, end: end})
 	}
 	for _, r := range s.store.EventLoginBonuses {
 		if !now.Before(r.StartTime) && now.Before(r.EndTime) {
