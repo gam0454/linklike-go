@@ -102,12 +102,20 @@ func gameDayOf(t time.Time) string {
 	return day
 }
 
-// staminaDTO is st as the client gets it: stamina_recovery_time is when
-// its recovery counts from (null only if that is unknown); the client adds
-// what recovered since.
+// staminaDTO is st as the client gets it. stamina_recovery_time is when it
+// is full, as the official server sends it (a live finished at 15:39:37
+// spending 10 of 100 sent 16:39:37, 10 × 6 minutes later): below the max,
+// when the recovery counting from UpdatedAt reaches it; at the max, a past
+// time (when it became full, or the account's creation); above the max,
+// null, as official responses over the max are.
 func staminaDTO(st staminaState) dto.UserStamina {
 	out := dto.UserStamina{StaminaNow: st.Now, StaminaMax: st.Max}
-	if !st.UpdatedAt.IsZero() {
+	switch {
+	case st.Now > st.Max || st.UpdatedAt.IsZero():
+	case st.Now < st.Max:
+		t := st.UpdatedAt.Add(time.Duration(st.Max-st.Now) * staminaRecoverEvery)
+		out.StaminaRecoveryTime = &t
+	default:
 		t := st.UpdatedAt
 		out.StaminaRecoveryTime = &t
 	}

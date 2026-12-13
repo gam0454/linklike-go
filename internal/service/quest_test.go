@@ -289,3 +289,22 @@ func TestStaminaRecovery(t *testing.T) {
 		t.Fatalf("recovery at 999: %v", err)
 	}
 }
+
+// TestStaminaDTORecoveryTime checks stamina_recovery_time against the
+// official one: a live finished at 15:39:37 spending 10 of a full 100 sent
+// 90 with 16:39:37, and stamina over the max is sent with null.
+func TestStaminaDTORecoveryTime(t *testing.T) {
+	finish := time.Date(2026, 6, 22, 15, 39, 37, 947235697, time.UTC)
+	full := staminaState{Stamina: userdata.Stamina{Now: 100, UpdatedAt: finish.Add(-time.Hour)}, Max: 100}
+	got := staminaDTO(staminaState{Stamina: full.spent(10, finish), Max: 100})
+	if want := finish.Add(time.Hour); got.StaminaNow != 90 || got.StaminaRecoveryTime == nil || !got.StaminaRecoveryTime.Equal(want) {
+		t.Fatalf("after a live = %+v, want 90 full at %v", got, want)
+	}
+	if got := staminaDTO(full); got.StaminaRecoveryTime == nil || !got.StaminaRecoveryTime.Equal(full.UpdatedAt) {
+		t.Fatalf("full = %+v", got)
+	}
+	over := staminaState{Stamina: userdata.Stamina{Now: 313, UpdatedAt: finish}, Max: 100}
+	if got := staminaDTO(over); got.StaminaRecoveryTime != nil {
+		t.Fatalf("over the max = %+v, want null", got)
+	}
+}
