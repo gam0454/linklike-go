@@ -99,9 +99,16 @@ func (s *UserService) Login(u *userdata.User, req *dto.UserLoginRequest) (dto.Us
 	}, nil
 }
 
+// openingTutorials are the tutorials the opening tutorial completes
+// (ホームメニュー, ランチャー): is_tutorial stays true until both are. The
+// client completes them together with スクステトップ (50) when it ends, but
+// the official server sent false with 50 still incomplete, as with 規約承認
+// (20) and the grade lives.
+var openingTutorials = []int{30, 40}
+
 // tutorialsStatus lists every tutorial in tutorials.tsv with whether the user
-// completed it (tutorial/set_step); the user is still in the tutorial while
-// any is incomplete.
+// completed it (tutorial/set_step), and whether the user is still in the
+// opening tutorial (see openingTutorials).
 func (s *UserService) tutorialsStatus(u *userdata.User) ([]dto.TutorialsStatusInfo, bool, error) {
 	done, err := s.users.CompletedTutorials(u.ID)
 	if err != nil {
@@ -112,10 +119,12 @@ func (s *UserService) tutorialsStatus(u *userdata.User) ([]dto.TutorialsStatusIn
 		completed[id] = true
 	}
 	list := make([]dto.TutorialsStatusInfo, 0, len(s.store.Tutorials))
-	inTutorial := false
 	for _, t := range s.store.Tutorials {
 		list = append(list, dto.TutorialsStatusInfo{TutorialID: t.ID, IsComplete: completed[t.ID]})
-		if !completed[t.ID] {
+	}
+	inTutorial := false
+	for _, id := range openingTutorials {
+		if !completed[id] {
 			inTutorial = true
 		}
 	}

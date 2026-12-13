@@ -3,6 +3,7 @@ package service
 import (
 	"database/sql"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -223,5 +224,47 @@ func TestLoginBonusReceive(t *testing.T) {
 	nextGameDay(t, sqlDB)
 	if got, _ = login.Login(u, &dto.UserLoginRequest{DeviceSpecificID: u.DeviceSpecificID}); !got.IsLoginBonusReceive {
 		t.Fatal("not receive with no login bonus")
+	}
+}
+
+// user/login sends is_tutorial true until the opening tutorials (30, 40)
+// are complete, then false also with others incomplete (as official logins
+// with 20, 50 and the grade lives incomplete), and lists every tutorial in
+// tutorials.tsv.
+func TestLoginIsTutorial(t *testing.T) {
+	_, users, u, _, store := loginBonusTest(t)
+	store.Tutorials = []gamedata.TutorialsRecord{{ID: 20}, {ID: 30}, {ID: 40}, {ID: 50}}
+	login := NewUserService(store, NewSessionService(store, users), users)
+	check := func(wantTutorial bool, complete ...int) {
+		t.Helper()
+		got, err := login.Login(u, &dto.UserLoginRequest{DeviceSpecificID: u.DeviceSpecificID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := map[int]bool{}
+		for _, id := range complete {
+			done[id] = true
+		}
+		want := []dto.TutorialsStatusInfo{}
+		for _, r := range store.Tutorials {
+			want = append(want, dto.TutorialsStatusInfo{TutorialID: r.ID, IsComplete: done[r.ID]})
+		}
+		if got.IsTutorial != wantTutorial || !reflect.DeepEqual(got.TutorialsStatusList, want) {
+			t.Fatalf("login = is_tutorial %v, %+v; want %v, %+v", got.IsTutorial, got.TutorialsStatusList, wantTutorial, want)
+		}
+	}
+	check(true)
+	setStep := func(id int) {
+		t.Helper()
+		if err := users.CompleteTutorial(u.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setStep(30)
+	check(true, 30)
+	setStep(40)
+	check(false, 30, 40)
+	if got, _ := login.Login(nil, &dto.UserLoginRequest{}); !got.IsTutorial {
+		t.Fatal("temporary login is_tutorial false")
 	}
 }
