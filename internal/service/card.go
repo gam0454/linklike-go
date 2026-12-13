@@ -75,14 +75,23 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 	maxStyle := store.CardMaxStyleLevel(card)
 	params := store.CardParameters(card, owned.StyleLevel)
 	next, requiredFanLv := store.NextEvolution(card)
+	// The character's generation (characters.tsv): 100 for unit characters
+	// such as 1053, as officially.
+	generation := card.CharactersID / 10
+	if ch := store.Character(card.CharactersID); ch != nil {
+		generation = ch.GenerationsID
+	}
 
 	// carddatas.tsv: special_appeal_series_id (type 1), skill_series_id
 	// (type 2) and, from SR up, the ability series in the column the record
-	// calls AttributeID (type 3).
-	skills := []dto.SkillData{
-		{SkillType: enums.SkillTypeSpecialAppeal, CardSkillSeriesID: card.SpecialAppealSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSpecialAppeal)), MaxSkillLevel: int64(cardSkillLevelMax(owned))},
-		{SkillType: enums.SkillTypeSkill, CardSkillSeriesID: card.SkillSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSkill)), MaxSkillLevel: int64(cardSkillLevelMax(owned))},
+	// calls AttributeID (type 3). Cards without a special appeal (unit
+	// cards such as B.G.P. 撮影係) list none, as officially; the client
+	// hangs on a series 0.
+	var skills []dto.SkillData
+	if card.SpecialAppealSeriesID != 0 {
+		skills = append(skills, dto.SkillData{SkillType: enums.SkillTypeSpecialAppeal, CardSkillSeriesID: card.SpecialAppealSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSpecialAppeal)), MaxSkillLevel: int64(cardSkillLevelMax(owned))})
 	}
+	skills = append(skills, dto.SkillData{SkillType: enums.SkillTypeSkill, CardSkillSeriesID: card.SkillSeriesID, SkillLevel: int64(cardSkillLevel(owned, cardSkillSkill)), MaxSkillLevel: int64(cardSkillLevelMax(owned))})
 	if card.AttributeID != 0 {
 		skills = append(skills, dto.SkillData{SkillType: enums.SkillTypeAbility, CardSkillSeriesID: card.AttributeID, SkillLevel: 1, MaxSkillLevel: cardMaxAbilityLevel})
 	}
@@ -104,7 +113,7 @@ func userCardData(store *gamedata.Store, card *gamedata.CardDatasRecord, owned u
 		},
 		SkillList:        skills,
 		CharacterID:      card.CharactersID,
-		GenerationsID:    card.CharactersID / 10,
+		GenerationsID:    generation,
 		SeriesType:       0,
 		CardSortOrder:    0,
 		CharacterBonus:   characterBonus(card.CharactersID, fan),
@@ -309,8 +318,7 @@ func findOwnedCard(store *gamedata.Store, users userdata.Store, u *userdata.User
 	return userdata.Card{}, nil, fmt.Errorf("user %d does not own card %q: %w", u.ID, dCardDatasID, ErrBadRequest)
 }
 
-// memberCards is u's cards without the ones the client cannot show (see
-// gamedata.Store.IsMemberCard) or that are not in the masterdata.
+// memberCards is u's cards without the ones that are not in the masterdata.
 func memberCards(store *gamedata.Store, users userdata.Store, u *userdata.User) ([]userdata.Card, error) {
 	cards, err := users.Cards(u.ID)
 	if err != nil {
@@ -318,7 +326,7 @@ func memberCards(store *gamedata.Store, users userdata.Store, u *userdata.User) 
 	}
 	out := cards[:0]
 	for _, c := range cards {
-		if card := store.CardData(c.CardDatasID); card != nil && store.IsMemberCard(card) {
+		if card := store.CardData(c.CardDatasID); card != nil {
 			out = append(out, c)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"link-like-lovelive/internal/dto"
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 )
@@ -30,7 +31,7 @@ func cardGrowthTest(t *testing.T) (*CardService, userdata.Store, *userdata.User)
 	}
 	store := fanTestStore()
 	store.CardDatas = gamedata.NewOrderedMap[int, *gamedata.CardDatasRecord]()
-	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CardSeriesID: 1, CharactersID: 1021, Rarity: 3, Name: "card"})
+	store.CardDatas.Put(100, &gamedata.CardDatasRecord{ID: 100, CardSeriesID: 1, CharactersID: 1021, Rarity: 3, Name: "card", SpecialAppealSeriesID: 10, SkillSeriesID: 20})
 	store.CardSeries = gamedata.NewOrderedMap[int, *gamedata.CardSeriesRecord]()
 	store.CardSeries.Put(1, &gamedata.CardSeriesRecord{ID: 1, Evolution0ID: 100, LimitBreak1FanLvPt: 100, LimitBreak2FanLvPt: 100})
 	store.Missions = gamedata.NewOrderedMap[int, *gamedata.MissionsRecord]()
@@ -158,5 +159,23 @@ func TestCheckEvolutionAndRental(t *testing.T) {
 	}
 	if _, err := s.GetDetailRental(u, &dto.GetDetailRentalRequest{RentalCardDatasID: 6}); !errors.Is(err, ErrBadRequest) {
 		t.Fatalf("no rental card: %v", err)
+	}
+}
+
+// A unit card without a special appeal (B.G.P. 撮影係 in the official
+// user/card/get_list) lists only its skill and ability, with its
+// character's generation.
+func TestUnitCardData(t *testing.T) {
+	store := &gamedata.Store{
+		Characters:   gamedata.NewOrderedMap[int, *gamedata.CharactersRecord](),
+		CardRarities: gamedata.NewOrderedMap[int, *gamedata.CardRaritiesRecord](),
+		CardSeries:   gamedata.NewOrderedMap[int, *gamedata.CardSeriesRecord](),
+	}
+	store.Characters.Put(1053, &gamedata.CharactersRecord{ID: 1053, GenerationsID: 100})
+	card := &gamedata.CardDatasRecord{ID: 19534010, CharactersID: 1053, SkillSeriesID: 29534010, AttributeID: 39534010}
+	got := userCardData(store, card, userdata.Card{ID: "u", StyleLevel: 1}, CharacterFan{})
+	if len(got.SkillList) != 2 || got.SkillList[0].SkillType != enums.SkillTypeSkill || got.SkillList[0].CardSkillSeriesID != 29534010 ||
+		got.SkillList[1].SkillType != enums.SkillTypeAbility || got.SkillList[1].MaxSkillLevel != 1 || got.GenerationsID != 100 {
+		t.Fatalf("card = %+v", got)
 	}
 }

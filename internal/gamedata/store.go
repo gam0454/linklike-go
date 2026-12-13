@@ -592,9 +592,8 @@ func levelProgress(exp int64, total, need int) float32 {
 
 // IsMemberCard reports whether c is a card of a member with a fan level
 // (characters.tsv is_exist_fan_lv). Unit cards (characters such as 1020
-// "102期生" or 1044 Edelied) and 1011 大賀美沙知 are not: the client hangs
-// on the profile screen when the card list holds one, so the server neither
-// grants nor sends them until their format is known.
+// "102期生" or 1044 Edelied) and 1011 大賀美沙知 are not; new accounts start
+// with member cards only.
 func (s *Store) IsMemberCard(c *CardDatasRecord) bool {
 	if s.Characters == nil {
 		return true
