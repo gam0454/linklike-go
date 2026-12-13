@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -119,25 +121,46 @@ func (s *CollectionService) GetGallaryList() (dto.GetGallaryListResponse, error)
 	return dto.GetGallaryListResponse{GallaryInfoList: out}, nil
 }
 
-func (s *CollectionService) GetCharacterInfo(req *dto.GetCharacterInfoRequest) (dto.GetCharacterInfoResponse, error) {
+// unitCardMembers are the characters whose collections also list the cards
+// of a unit character: the official collections of 1054 錦上マイカ and 1055
+// 令沢葵 both listed B.G.P. 撮影係 (character 1053 マイカ＆葵), which no
+// masterdata table ties to them.
+var unitCardMembers = map[int][]int{1053: {1054, 1055}}
+
+// GetCharacterInfo lists the character's collection, as officially: the
+// cards u owns (at their current stage, by card id) that are the
+// character's, that the character can wear as a side style (cardseries.tsv
+// SideStyleSettingCharacterID) or, for a unit character's card, whose unit
+// the character is in (unitCardMembers). Voices are all open; movies open
+// with the card's trainings. No card gives a null list.
+func (s *CollectionService) GetCharacterInfo(u *userdata.User, req *dto.GetCharacterInfoRequest) (dto.GetCharacterInfoResponse, error) {
 	character := s.store.Character(req.CharacterID)
 	if character == nil {
-		return dto.GetCharacterInfoResponse{}, fmt.Errorf("unknown character_id %d", req.CharacterID)
+		return dto.GetCharacterInfoResponse{}, fmt.Errorf("unknown character_id %d: %w", req.CharacterID, ErrBadRequest)
 	}
-
-	// distinct center_skill_series_id of this character's cards, in card order
+	owned, err := s.users.Cards(u.ID)
+	if err != nil {
+		return dto.GetCharacterInfoResponse{}, err
+	}
 	seen := map[int]bool{}
-	ids := []int{}
-	for _, card := range s.store.CardDatas.Values() {
-		if card.CharactersID != character.ID {
+	var cards []*gamedata.CardDatasRecord
+	for _, c := range owned {
+		card := s.store.CardData(c.CardDatasID)
+		if card == nil || seen[card.ID] || !s.inCollection(card, character.ID) {
 			continue
 		}
-		if !seen[card.CenterSkillSeriesID] {
-			seen[card.CenterSkillSeriesID] = true
-			ids = append(ids, card.CenterSkillSeriesID)
-		}
+		seen[card.ID] = true
+		cards = append(cards, card)
 	}
-
+	slices.SortFunc(cards, func(a, b *gamedata.CardDatasRecord) int { return cmp.Compare(a.ID, b.ID) })
+	var list []dto.CardInfo
+	for _, card := range cards {
+		list = append(list, dto.CardInfo{
+			CardDatasID: card.ID,
+			VoiceList:   voiceDataToRows(s.store.StyleVoices[card.CardSeriesID]),
+			MovieList:   movieDataToRows(s.store.StyleMovies[card.CardSeriesID], s.trainings(card)),
+		})
+	}
 	return dto.GetCharacterInfoResponse{
 		CollectionCharacterInfo: dto.CollectionCharacterInfo{
 			CharacterID:            character.ID,
@@ -147,15 +170,47 @@ func (s *CollectionService) GetCharacterInfo(req *dto.GetCharacterInfoRequest) (
 			LatinAlphabetNameFirst: character.LatinAlphabetNameFirst,
 			CharacterVoice:         character.CharacterVoice,
 			ThemeColor:             character.ThemeColor,
-			CardList:               cardInfoToRows(s.store, ids),
+			CardList:               list,
 		},
 	}, nil
 }
 
-func voiceDataToRows(voices []*gamedata.StyleVoicesRecord) []dto.VoiceData {
-	if voices == nil {
-		return nil // Java returned null => JSON null
+// inCollection tells whether card is listed in characterID's collection.
+func (s *CollectionService) inCollection(card *gamedata.CardDatasRecord, characterID int) bool {
+	if card.CharactersID == characterID || slices.Contains(unitCardMembers[card.CharactersID], characterID) {
+		return true
 	}
+	se, ok := s.store.CardSeries.Get(card.CardSeriesID)
+	if !ok || se.SideStyleSettingCharacterID == "" {
+		return false
+	}
+	for _, id := range strings.Split(se.SideStyleSettingCharacterID, ",") {
+		if n, err := strconv.Atoi(strings.TrimSpace(id)); err == nil && n == characterID {
+			return true
+		}
+	}
+	return false
+}
+
+// trainings is how many times card was trained: its evolution counted
+// from its series' first stage (rarity 8 cards, for one, start at the
+// first evolution).
+func (s *CollectionService) trainings(card *gamedata.CardDatasRecord) int {
+	se, ok := s.store.CardSeries.Get(card.CardSeriesID)
+	if !ok {
+		return card.EvolveTimes
+	}
+	for _, id := range []int{se.Evolution0ID, se.Evolution1ID, se.Evolution2ID, se.Evolution3ID, se.Evolution4ID} {
+		if first := s.store.CardData(id); id != 0 && first != nil {
+			return card.EvolveTimes - first.EvolveTimes
+		}
+	}
+	return card.EvolveTimes
+}
+
+// voiceDataToRows lists a card's voices, all open (officially even on an
+// untrained card); none is an empty list.
+func voiceDataToRows(voices []*gamedata.StyleVoicesRecord) []dto.VoiceData {
 	out := make([]dto.VoiceData, 0, len(voices))
 	for _, v := range voices {
 		out = append(out, dto.VoiceData{VoicesID: v.ID, Priority: int64(v.Priority), IsOpened: true})
@@ -163,27 +218,16 @@ func voiceDataToRows(voices []*gamedata.StyleVoicesRecord) []dto.VoiceData {
 	return out
 }
 
-func movieDataToRows(movies []*gamedata.StyleMoviesRecord) []dto.MovieData {
+// movieDataToRows lists a card's movies: on obtaining it (type 1) always
+// open, the first and second training's (types 2 and 3) open once trained
+// that often, as in every official collection captured.
+func movieDataToRows(movies []*gamedata.StyleMoviesRecord, trainings int) []dto.MovieData {
 	if movies == nil {
-		return nil // Java returned null => JSON null
+		return nil
 	}
 	out := make([]dto.MovieData, 0, len(movies))
 	for _, m := range movies {
-		out = append(out, dto.MovieData{MoviesID: m.ID, Priority: 1, IsOpened: true})
-	}
-	return out
-}
-
-// cardInfoToRows mirrors CardInfo.toRows(List<Integer>): the style voices and
-// movies are looked up with value/10 (as in the Java source).
-func cardInfoToRows(store *gamedata.Store, values []int) []dto.CardInfo {
-	out := make([]dto.CardInfo, 0, len(values))
-	for _, v := range values {
-		out = append(out, dto.CardInfo{
-			CardDatasID: v,
-			VoiceList:   voiceDataToRows(store.StyleVoices[v/10]),
-			MovieList:   movieDataToRows(store.StyleMovies[v/10]),
-		})
+		out = append(out, dto.MovieData{MoviesID: m.ID, Priority: 1, IsOpened: m.MovieType <= trainings+1})
 	}
 	return out
 }
