@@ -77,6 +77,8 @@ func New(store *gamedata.Store, users *userdata.SQLiteStore, userPath string, re
 	})
 	mux.HandleFunc("GET /admin/api/res_version", a.api(a.resVersion))
 	mux.HandleFunc("POST /admin/api/res_version", a.api(a.setResVersion))
+	mux.HandleFunc("GET /admin/api/grand_prix", a.api(a.grandPrix))
+	mux.HandleFunc("POST /admin/api/grand_prix", a.api(a.setGrandPrix))
 	mux.HandleFunc("GET /admin/api/users", a.api(a.listUsers))
 	mux.HandleFunc("GET /admin/api/users/{player}", a.api(a.userDetail))
 	mux.HandleFunc("GET /admin/api/search", a.api(a.search))

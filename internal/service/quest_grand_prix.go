@@ -955,7 +955,10 @@ func (s *QuestService) gpQuestTop(u *userdata.User, out *dto.GetQuestTopResponse
 	status := grandPrixStatus(gp, now)
 	start, end := gp.StartTime.In(gameDayZone), gp.EndTime.In(gameDayZone)
 	out.GrandPrixOpen = status == enums.GrandPrixStatusOpen
-	out.GrandPrixStatus = int(status)
+	// grand_prix_status is a LiveStatusFlagType (0 none, 1 available, 2
+	// maintenance: the client shows the button under construction), not a
+	// GrandPrixStatus.
+	out.GrandPrixStatus = liveStatusAvailable
 	out.GrandPrixID = gp.ID
 	out.GrandPrixStartDatetime, out.GrandPrixEndDatetime = &start, &end
 	return nil

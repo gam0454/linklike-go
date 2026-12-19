@@ -2,6 +2,7 @@ package service
 
 import (
 	"testing"
+	"time"
 
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
@@ -38,5 +39,29 @@ func TestNewUserStartsLikeOfficial(t *testing.T) {
 	}
 	if len(nu.FanPoints) != 2 || nu.FanPoints[0].Point != 10 || nu.FanPoints[0].EarnType != int(enums.FanlevelPointEarnTypeNewCard) {
 		t.Errorf("fan points = %+v", nu.FanPoints)
+	}
+}
+
+// is_grand_prix_open is true only while a grand prix is being played.
+func TestGrandPrixOpen(t *testing.T) {
+	start := time.Date(2026, 5, 2, 3, 0, 0, 0, time.UTC)
+	store := &gamedata.Store{GrandPrix: gamedata.NewOrderedMap[int, *gamedata.GrandPrixRecord]()}
+	store.GrandPrix.Put(1, &gamedata.GrandPrixRecord{ID: 1, InfoStartTime: start.AddDate(0, 0, -3), StartTime: start, EndTime: start.AddDate(0, 0, 11)})
+	s := &SessionService{store: store}
+	for _, c := range []struct {
+		at   time.Time
+		want bool
+	}{
+		{start.Add(-time.Second), false}, // notice only
+		{start, true},
+		{start.AddDate(0, 0, 11).Add(-time.Second), true},
+		{start.AddDate(0, 0, 11), false},
+	} {
+		if got := s.GrandPrixOpen(c.at); got != c.want {
+			t.Errorf("at %v: %v, want %v", c.at, got, c.want)
+		}
+	}
+	if (&SessionService{store: &gamedata.Store{}}).GrandPrixOpen(start) {
+		t.Error("no grand prix table: want false")
 	}
 }

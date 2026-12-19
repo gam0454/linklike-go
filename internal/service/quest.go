@@ -221,6 +221,11 @@ func (s *QuestService) GetQuestList(u *userdata.User) (dto.GetQuestListResponse,
 		OpenCampaignIDList: []int{},
 	}
 	out.RaidEventStatus, out.RaidEventID, out.RaidEventStartDatetime, out.RaidEventEndDatetime = s.raidQuestTop(now)
+	if gp := s.currentQuestGrandPrix(now); gp != nil {
+		start, end := gp.StartTime.In(gameDayZone), gp.EndTime.In(gameDayZone)
+		out.GrandPrixStatus, out.GrandPrixID = liveStatusAvailable, gp.ID
+		out.GrandPrixStartDatetime, out.GrandPrixEndDatetime = &start, &end
+	}
 	return out, err
 }
 

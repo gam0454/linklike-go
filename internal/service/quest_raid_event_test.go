@@ -96,7 +96,7 @@ func TestQuestRaidEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if top.RaidEventID != 900 || top.RaidEventStatus != int(enums.RaidEventStatusOpen) || top.RaidEventStartDatetime == nil {
+	if top.RaidEventID != 900 || top.RaidEventStatus != liveStatusAvailable || top.RaidEventStartDatetime == nil {
 		t.Fatalf("quest top = %+v", top)
 	}
 	info, err := q.GetRaidEventTopInfo(u, &dto.RaidEventIDRequest{RaidEventID: 900})

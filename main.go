@@ -49,13 +49,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to load game data: %v", err)
 	}
-	if *grandPrix != 0 {
-		if err := store.ReplayGrandPrix(*grandPrix, time.Now()); err != nil {
-			log.Fatalf("-grand-prix: %v", err)
-		}
-		gp, _ := store.GrandPrix.Get(*grandPrix)
-		log.Printf("holding grand prix %d (%s) again: %s - %s", gp.ID, gp.Name, gp.StartTime.Format(time.DateTime), gp.EndTime.Format(time.DateTime))
-	}
 	if *raidEvent != 0 {
 		if err := store.ReplayRaidEvent(*raidEvent, time.Now()); err != nil {
 			log.Fatalf("-raid-event: %v", err)
@@ -69,6 +62,26 @@ func main() {
 		log.Fatalf("failed to open user data: %v", err)
 	}
 	defer users.Close()
+
+	// Without -grand-prix, the grand prix chosen on the admin page; a saved
+	// id the masterdata no longer has is skipped rather than fatal.
+	if *grandPrix != 0 {
+		if err := store.ReplayGrandPrix(*grandPrix, time.Now()); err != nil {
+			log.Fatalf("-grand-prix: %v", err)
+		}
+	} else if v, _, err := users.Setting(admin.GrandPrixSetting); err != nil {
+		log.Fatalf("failed to read the saved grand prix: %v", err)
+	} else if id, _ := strconv.Atoi(v); id != 0 {
+		if err := store.ReplayGrandPrix(id, time.Now()); err != nil {
+			log.Printf("saved grand prix skipped: %v", err)
+		} else {
+			*grandPrix = id
+		}
+	}
+	if *grandPrix != 0 {
+		gp, _ := store.GrandPrix.Get(*grandPrix)
+		log.Printf("holding grand prix %d (%s) again: %s - %s", gp.ID, gp.Name, gp.StartTime.Format(time.DateTime), gp.EndTime.Format(time.DateTime))
+	}
 
 	// The admin page can turn serverdata.db's x-res-versions off (the
 	// official one is sent then); the choice is kept in userdata.db.

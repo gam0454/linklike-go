@@ -126,3 +126,34 @@ func TestResetGroupNames(t *testing.T) {
 		}
 	}
 }
+
+// The grand prix choice is saved for the next start; an unknown id is refused.
+func TestGrandPrixSetting(t *testing.T) {
+	users, path := openUsers(t)
+	store := &gamedata.Store{GrandPrix: gamedata.NewOrderedMap[int, *gamedata.GrandPrixRecord]()}
+	store.GrandPrix.Put(706101, &gamedata.GrandPrixRecord{ID: 706101, Name: "gp", GrandPrixType: 2})
+	h := New(store, users, path, new(atomic.Bool))
+	post := func(body string) (int, string) {
+		r := httptest.NewRequest("POST", "/admin/api/grand_prix", strings.NewReader(body))
+		r.RemoteAddr, r.Host = "127.0.0.1:5000", "127.0.0.1:8080"
+		r.Header.Set("X-Admin", "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	if code, out := post(`{"id":706101}`); code != http.StatusOK || !strings.Contains(out, `"saved":706101`) || !strings.Contains(out, `"held":0`) {
+		t.Fatalf("save: %d %s", code, out)
+	}
+	if v, _, _ := users.Setting(GrandPrixSetting); v != "706101" {
+		t.Fatalf("saved %q", v)
+	}
+	if code, _ := post(`{"id":1}`); code != http.StatusBadRequest {
+		t.Fatalf("unknown id: %d, want 400", code)
+	}
+	if code, _ := post(`{"id":0}`); code != http.StatusOK {
+		t.Fatalf("none: %d", code)
+	}
+	if v, _, _ := users.Setting(GrandPrixSetting); v != "0" {
+		t.Fatalf("saved %q, want 0", v)
+	}
+}

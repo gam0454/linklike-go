@@ -804,6 +804,8 @@ func (s *QuestService) raidQuestTop(now time.Time) (status, id int, start, end *
 	if ev == nil {
 		return 0, 0, nil, nil
 	}
+	// raid_event_status is a LiveStatusFlagType like grand_prix_status: 2
+	// would show the button under maintenance.
 	st, en := ev.StartTime.In(gameDayZone), ev.EndTime.In(gameDayZone)
-	return int(raidStatus(ev, now)), ev.ID, &st, &en
+	return liveStatusAvailable, ev.ID, &st, &en
 }

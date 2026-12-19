@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"time"
 
 	"link-like-lovelive/internal/httpx"
 	"link-like-lovelive/internal/middleware"
@@ -66,6 +67,7 @@ func withUser(sessions *service.SessionService, next http.Handler) http.Handler 
 				} else {
 					log.Printf("stamina of user %d: %v", u.ID, err)
 				}
+				w.Header()["is_grand_prix_open"] = []string{strconv.FormatBool(sessions.GrandPrixOpen(time.Now()))}
 				if n, err := sessions.PresentCount(u); err == nil {
 					w.Header()["presentbox_count"] = []string{strconv.Itoa(n)}
 				} else {

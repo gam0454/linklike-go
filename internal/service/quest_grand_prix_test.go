@@ -98,7 +98,7 @@ func TestQuestGrandPrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !top.GrandPrixOpen || top.GrandPrixID != 900 || top.GrandPrixStatus != int(enums.GrandPrixStatusOpen) {
+	if !top.GrandPrixOpen || top.GrandPrixID != 900 || top.GrandPrixStatus != liveStatusAvailable {
 		t.Fatalf("quest top = %+v", top)
 	}
 	list, err := q.GetGrandPrixStageList(u, &dto.GrandPrixGetStageListRequest{QuestID: 9001})

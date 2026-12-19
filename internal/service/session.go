@@ -8,6 +8,7 @@ import (
 	"log"
 	"time"
 
+	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
@@ -58,6 +59,21 @@ func (s *SessionService) StaminaHeader(u *userdata.User) (string, error) {
 	}
 	b, err := json.Marshal(staminaDTO(st))
 	return string(b), err
+}
+
+// GrandPrixOpen tells whether a grand prix is being played at now (the
+// is_grand_prix_open header; the official server sent true during one and
+// the Live Grand Prix button stays locked while it is false).
+func (s *SessionService) GrandPrixOpen(now time.Time) bool {
+	if s.store.GrandPrix == nil {
+		return false
+	}
+	for _, gp := range s.store.GrandPrix.Values() {
+		if grandPrixStatus(gp, now) == enums.GrandPrixStatusOpen {
+			return true
+		}
+	}
+	return false
 }
 
 // Lookup returns the user with this device id, or nil if there is none.
