@@ -5,6 +5,7 @@ package handler
 
 import (
 	"net/http"
+	"sync/atomic"
 
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/service"
@@ -12,15 +13,16 @@ import (
 )
 
 // New builds the router with every endpoint of the Java application.
-// store is the read-only game data; users is the per-player storage.
-func New(store *gamedata.Store, users userdata.Store) http.Handler {
+// store is the read-only game data; users is the per-player storage;
+// japanese, when on, sends the activity record texts in Japanese.
+func New(store *gamedata.Store, users userdata.Store, japanese *atomic.Bool) http.Handler {
 	sessions := service.NewSessionService(store, users)
 	fan := service.NewFanLevelService(store, users)
 	profiles := service.NewProfileService(store, users, fan)
 	mux := http.NewServeMux()
 
 	registerAccount(mux, store, users)
-	registerActivityRecord(mux, store, users)
+	registerActivityRecord(mux, store, users, japanese)
 	registerAnnounce(mux)
 	withstations := service.NewWithstationService(store, users, fan)
 	registerArchive(mux, store, withstations)

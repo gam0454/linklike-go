@@ -677,6 +677,11 @@ var migrations = []string{
 	// 44: the fan level is the sum of the member fan levels, computed from
 	// the fan points; the stored copy is never read.
 	`ALTER TABLE users DROP COLUMN fan_level;`,
+	// 45: server-wide settings the admin page changes (key -> value).
+	`CREATE TABLE server_settings (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);`,
 }
 
 // SQLiteStore implements Store on a SQLite file. Times are stored as Unix

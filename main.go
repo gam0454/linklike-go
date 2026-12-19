@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" database/sql driver
 
+	"link-like-lovelive/internal/admin"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/handler"
 	"link-like-lovelive/internal/middleware"
@@ -68,11 +70,29 @@ func main() {
 	}
 	defer users.Close()
 
-	var h http.Handler = handler.New(store, users)
+	// The admin page can turn serverdata.db's x-res-versions off (the
+	// official one is sent then); the choice is kept in userdata.db.
+	resOff := new(atomic.Bool)
+	if v, _, err := users.Setting(admin.ResVersionsOffSetting); err != nil {
+		log.Fatalf("read settings: %v", err)
+	} else if v == "1" {
+		resOff.Store(true)
+		log.Printf("serverdata.db x-res-versions are off (admin page): sending the official ones")
+	}
+
+	var h http.Handler = handler.New(store, users, resOff)
 	h = middleware.CORS(h)
 	h = middleware.Recover(h)
-	h = middleware.Global(middleware.Config{DumpResponse: *dump, ResVersions: store.ResVersions}, h)
+	h = middleware.Global(middleware.Config{DumpResponse: *dump, ResVersions: store.ResVersions, ResVersionsOff: resOff}, h)
 
-	log.Printf("listening on %s", *addr)
-	log.Fatal(http.ListenAndServe(*addr, h))
+	// The admin page sits outside the game's middleware (no game headers,
+	// no CORS) and answers only this machine.
+	adminPage := admin.New(store, users, *userPath, resOff)
+	root := http.NewServeMux()
+	root.Handle("/admin", adminPage)
+	root.Handle("/admin/", adminPage)
+	root.Handle("/", h)
+
+	log.Printf("listening on %s (admin page: /admin/, this machine only)", *addr)
+	log.Fatal(http.ListenAndServe(*addr, root))
 }

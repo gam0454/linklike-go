@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"link-like-lovelive/internal/httpx"
@@ -28,12 +29,21 @@ type Config struct {
 	// (e.g. "5.1.0" -> a signature of a rebuilt asset catalog). The catalog's
 	// key includes the client version, so a signature fits one version only.
 	ResVersions map[string]string
+	// ResVersionsOff, when set and on, turns ResVersions off: every client
+	// gets the official x-res-version again (the admin page's switch).
+	ResVersionsOff *atomic.Bool
 }
 
 const (
 	launcherInfo = `{"quest_live_status":1,"archive_status":1,"activity_status":1,"gacha_status":1,"mission_status":1,"present_box_status":1,"shop_status":1,"sisca_store_status":1,"collection_status":1,"sticker_status":1,"comic_status":1,"circle_status":1,"information_status":1,"friend_status":1,"train_status":1,"deck_status":1,"school_idol_show_status":1}`
 	userStamina  = `{"stamina_now":100,"stamina_max":100,"stamina_recovery_time":"2026-04-07T17:43:52.923171026Z"}`
 )
+
+// ResVersion is the x-res-version sent to clientVersion with overrides
+// (Config.ResVersions; nil for the official one).
+func ResVersion(clientVersion string, overrides map[string]string) string {
+	return resVersion(clientVersion, overrides)
+}
 
 func resVersion(clientVersion string, overrides map[string]string) string {
 	if v, ok := overrides[clientVersion]; ok {
@@ -166,7 +176,11 @@ func Global(cfg Config, next http.Handler) http.Handler {
 		rec := &bufferedResponse{w: w, chunked: preLogin}
 		// Java threw an NPE (-> 500) when x-client-version was missing; here a
 		// missing header simply selects the default resource version.
-		addBaseHeaders(rec.Header(), r.Header.Get("x-client-version"), cfg.ResVersions)
+		resVersions := cfg.ResVersions
+		if cfg.ResVersionsOff != nil && cfg.ResVersionsOff.Load() {
+			resVersions = nil
+		}
+		addBaseHeaders(rec.Header(), r.Header.Get("x-client-version"), resVersions)
 		if !preLogin {
 			addSessionHeaders(rec.Header())
 		}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -180,4 +181,45 @@ func TestActivityRecordUnlock(t *testing.T) {
 	if n, _ := itemCount(users, u, key); n != 1 {
 		t.Fatalf("keys left = %d, want 1", n)
 	}
+}
+
+// With the translation switched off, get_top sends the texts of masterdata/ja.
+func TestActivityRecordJapanese(t *testing.T) {
+	store := fanTestStore()
+	store.AdvSeries = gamedata.NewOrderedMap[int, *gamedata.AdvSeriesRecord]()
+	store.AdvDatas = gamedata.NewOrderedMap[int, *gamedata.AdvDatasRecord]()
+	adv := &gamedata.AdvDatasRecord{ID: 101, AdvSeriesID: 1, Name: "ko title", SubTitleName: "ko sub", Description: "ko desc"}
+	se := &gamedata.AdvSeriesRecord{ID: 1, Name: "ko month", Description: "ko story", Advs: gamedata.NewOrderedMap[int, *gamedata.AdvDatasRecord]()}
+	se.Advs.Put(adv.ID, adv)
+	store.AdvSeries.Put(se.ID, se)
+	store.AdvDatas.Put(adv.ID, adv)
+	s := NewActivityRecordService(store, nil)
+	off := new(atomic.Bool)
+	s.SetJapanese(off)
+
+	texts := func() []string {
+		top, err := s.GetTop(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := top.ActivityRecordMonthlyInfoList[0]
+		a := m.AdvInfoList[0]
+		return []string{m.MonthlyTitle, m.MonthlyDescription, a.Title, a.Subtitle, a.Description}
+	}
+	want := func(got []string, w ...string) {
+		t.Helper()
+		if fmt.Sprint(got) != fmt.Sprint(w) {
+			t.Errorf("got %q, want %q", got, w)
+		}
+	}
+	off.Store(true) // no masterdata/ja: the store's own texts
+	want(texts(), "ko month", "ko story", "ko title", "ko sub", "ko desc")
+
+	store.AdvSeriesJa = gamedata.NewOrderedMap[int, *gamedata.AdvSeriesRecord]()
+	store.AdvSeriesJa.Put(1, &gamedata.AdvSeriesRecord{ID: 1, Name: "ja month", Description: "ja story"})
+	store.AdvDatasJa = gamedata.NewOrderedMap[int, *gamedata.AdvDatasRecord]()
+	store.AdvDatasJa.Put(101, &gamedata.AdvDatasRecord{ID: 101, Name: "ja title", SubTitleName: "ja sub", Description: "ja desc"})
+	want(texts(), "ja month", "ja story", "ja title", "ja sub", "ja desc")
+	off.Store(false)
+	want(texts(), "ko month", "ko story", "ko title", "ko sub", "ko desc")
 }

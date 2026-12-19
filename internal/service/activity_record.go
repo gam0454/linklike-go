@@ -3,6 +3,7 @@ package service
 import (
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"link-like-lovelive/internal/dto"
@@ -13,9 +14,16 @@ import (
 )
 
 type ActivityRecordService struct {
-	store *gamedata.Store
-	users userdata.Store
+	store    *gamedata.Store
+	users    userdata.Store
+	japanese *atomic.Bool
 }
+
+// SetJapanese gives the switch that, when on, makes the titles and synopses
+// the Japanese ones of masterdata/ja (the activity record translation is off).
+func (s *ActivityRecordService) SetJapanese(on *atomic.Bool) { s.japanese = on }
+
+func (s *ActivityRecordService) ja() bool { return s.japanese != nil && s.japanese.Load() }
 
 func NewActivityRecordService(store *gamedata.Store, users userdata.Store) *ActivityRecordService {
 	return &ActivityRecordService{store: store, users: users}
@@ -82,11 +90,13 @@ func (s *ActivityRecordService) GetTop(u *userdata.User) (dto.GetTopResponse, er
 	}
 	now := time.Now()
 	out := []dto.ActivityRecordMonthlyInfo{}
+	ja := s.ja()
 	for _, series := range s.store.AdvSeries.Values() {
+		title, desc := s.store.AdvSeriesText(series, ja)
 		m := dto.ActivityRecordMonthlyInfo{
 			AdvSeriesID:        series.ID,
-			MonthlyTitle:       series.Name,
-			MonthlyDescription: series.Description,
+			MonthlyTitle:       title,
+			MonthlyDescription: desc,
 			MonthlyStartDate:   series.StartTime,
 			MonthlyEndDate:     series.EndTime,
 			AdvInfoList:        []dto.AdventureInfo{},
@@ -94,6 +104,7 @@ func (s *ActivityRecordService) GetTop(u *userdata.User) (dto.GetTopResponse, er
 		if series.Advs != nil {
 			for _, adv := range series.Advs.Values() {
 				info := adventureInfo(adv)
+				info.Title, info.Subtitle, info.Description = s.store.AdvText(adv, ja)
 				info.IsNotWatched = !st.watched[adv.ID]
 				info.WatchableStatus = s.watchableStatus(adv, st)
 				info.AdvUnlockItemNum = advUnlockItemNum(adv, st)

@@ -16,6 +16,8 @@ import (
 type Store struct {
 	AdvDatas                      *OrderedMap[int, *AdvDatasRecord]
 	AdvSeries                     *OrderedMap[int, *AdvSeriesRecord]
+	AdvDatasJa                    *OrderedMap[int, *AdvDatasRecord]  // nil without masterdata/ja
+	AdvSeriesJa                   *OrderedMap[int, *AdvSeriesRecord] // nil without masterdata/ja
 	CardDatas                     *OrderedMap[int, *CardDatasRecord]
 	CardSeries                    *OrderedMap[int, *CardSeriesRecord]
 	StyleMovies                   map[int][]*StyleMoviesRecord // by card series id
@@ -227,6 +229,9 @@ func Load(masterDir, dbPath string) (*Store, error) {
 		}
 		series.Advs.Put(d.ID, d)
 		s.AdvDatas.Put(d.ID, d)
+	}
+	if err := s.loadAdvJa(masterDir); err != nil {
+		return nil, err
 	}
 
 	// --- archive (SQLite) ---
