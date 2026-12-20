@@ -210,6 +210,8 @@ type userRow struct {
 	CreatedAt       time.Time `json:"created_at"`
 	LastLoginAt     time.Time `json:"last_login_at"`
 	HasPassword     bool      `json:"has_password"`
+	// FanLevel is the profile's fan level: the sum of the member fan levels.
+	FanLevel int `json:"fan_level"`
 }
 
 func (a *Admin) listUsers(*http.Request) (any, error) {
@@ -219,7 +221,11 @@ func (a *Admin) listUsers(*http.Request) (any, error) {
 	}
 	out := make([]userRow, 0, len(list))
 	for _, u := range list {
-		out = append(out, userRow{u.PlayerID, u.Name, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, u.CreatedAt, u.LastLoginAt, u.HasPassword})
+		fan, err := a.fan.TotalLevel(&userdata.User{ID: u.ID})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, userRow{u.PlayerID, u.Name, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, u.CreatedAt, u.LastLoginAt, u.HasPassword, fan})
 	}
 	return out, nil
 }
@@ -313,9 +319,13 @@ func (a *Admin) userDetail(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	fanLevel := 0
+	for _, f := range fans {
+		fanLevel += f.Level
+	}
 
 	return map[string]any{
-		"user":          userRow{u.PlayerID, u.Name, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, u.CreatedAt, u.LastLoginAt, hasPassword > 0},
+		"user":          userRow{u.PlayerID, u.Name, u.JewelFree, u.JewelPaidApple, u.JewelPaidGoogle, u.CreatedAt, u.LastLoginAt, hasPassword > 0, fanLevel},
 		"comment":       u.Comment,
 		"cards":         counts["user_cards"],
 		"stickers":      counts["user_stickers"],

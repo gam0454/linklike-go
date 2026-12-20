@@ -83,6 +83,7 @@
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   tbody tr:last-child td { border-bottom: none; }
   th { font-size: 12px; color: var(--text-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  th.keep-case { text-transform: none; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   tr.click { cursor: pointer; transition: background var(--ease); }
   tr.click:hover { background: var(--blue-soft); }
@@ -201,7 +202,7 @@
     .hide-sm { display: none; }
     table.cards thead { display: none; }
     table.cards tr.click { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; padding: 14px 4px;
-      grid-template-areas: "name name" "id id" "free paid" "login pw"; border-bottom: 1px solid var(--border); }
+      grid-template-areas: "name name" "id id" "fan sisca" "login pw"; border-bottom: 1px solid var(--border); }
     table.cards tbody tr:last-child { border-bottom: none; }
     table.cards tr.click td { display: block; padding: 0; border: none; text-align: left; }
     table.cards td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: var(--text-3); }
@@ -209,7 +210,7 @@
     table.cards .c-pw { grid-area: pw; }
     table.cards td.c-pw::before { margin-bottom: 3px; }
     table.cards .c-id { grid-area: id; font-size: 13px; color: var(--text-3); }
-    table.cards .c-free { grid-area: free; } table.cards .c-paid { grid-area: paid; }
+    table.cards .c-sisca { grid-area: sisca; } table.cards .c-fan { grid-area: fan; }
     table.cards .c-login { grid-area: login; font-size: 13px; color: var(--text-2); }
     table.cards, table.cards tbody, table.icards, table.icards tbody { display: block; }
     table.icards thead { display: none; }
@@ -287,7 +288,7 @@
     <section>
       <h2 data-i18n="accounts"></h2>
       <table class="cards">
-        <thead><tr><th data-i18n="playerId"></th><th data-i18n="name"></th><th class="num" data-i18n="freeSisca"></th><th class="num" data-i18n="paidSisca"></th><th data-i18n="lastLogin"></th><th data-i18n="password"></th></tr></thead>
+        <thead><tr><th data-i18n="playerId"></th><th data-i18n="name"></th><th class="num" data-i18n="fanLv"></th><th class="num keep-case" data-i18n="sisca"></th><th data-i18n="lastLogin"></th><th data-i18n="password"></th></tr></thead>
         <tbody id="users"></tbody>
       </table>
     </section>
@@ -529,8 +530,8 @@ async function showList() {
   if (!users) return;
   $('users').innerHTML = users.length ? users.map(u => `<tr class="click" onclick="showUser('${esc(u.player_id)}')">
     <td class="c-id">${esc(u.player_id)}</td><td class="c-name">${esc(u.name)}</td>
-    <td class="num c-free" data-label="${esc(t('freeSisca'))}">${fmt(u.jewel_free)}</td>
-    <td class="num c-paid" data-label="${esc(t('paidSisca'))}">${fmt(u.jewel_paid_apple + u.jewel_paid_google)}</td>
+    <td class="num c-fan" data-label="${esc(t('fanLv'))}">${fmt(u.fan_level)}</td>
+    <td class="num c-sisca" data-label="${esc(t('sisca'))}">${fmt(u.jewel_free + u.jewel_paid_apple + u.jewel_paid_google)}</td>
     <td class="c-login" data-label="${esc(t('lastLogin'))}">${when(u.last_login_at)}</td>
     <td class="c-pw" data-label="${esc(t('password'))}">${u.has_password ? `<span class="badge ok">${t('isSet')}</span>` : `<span class="badge gray">${t('none')}</span>`}</td></tr>`).join('')
     : `<tr><td colspan="6" class="note">${t('noAccounts')}</td></tr>`;
