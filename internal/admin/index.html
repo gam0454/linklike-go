@@ -201,7 +201,7 @@
     th, td { padding: 8px 6px; } input[type=number] { width: 7.5em; }
     .hide-sm { display: none; }
     table.cards thead { display: none; }
-    table.cards tr.click { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; padding: 14px 4px;
+    table.cards tr.click { display: grid; grid-template-columns: minmax(0, 1fr) 8.5em; gap: 6px 12px; padding: 14px 4px;
       grid-template-areas: "name name" "id id" "fan sisca" "login pw"; border-bottom: 1px solid var(--border); }
     table.cards tbody tr:last-child { border-bottom: none; }
     table.cards tr.click td { display: block; padding: 0; border: none; text-align: left; }
@@ -425,7 +425,9 @@ let current = null, detail = null, addPicked = null, pPicked = null, searchTimer
 
 const fmt = n => Number(n).toLocaleString(LOCALE);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const when = v => { const d = new Date(v); return isNaN(d) || d.getFullYear() < 2000 ? '-' : d.toLocaleString(LOCALE); };
+const when = (v, opts) => { const d = new Date(v); return isNaN(d) || d.getFullYear() < 2000 ? '-' : d.toLocaleString(LOCALE, opts); };
+// whenMin is when without the seconds, for the account list.
+const whenMin = v => when(v, { dateStyle: 'medium', timeStyle: 'short' });
 const $ = id => document.getElementById(id);
 
 function toast(msg, err) {
@@ -532,7 +534,7 @@ async function showList() {
     <td class="c-id">${esc(u.player_id)}</td><td class="c-name">${esc(u.name)}</td>
     <td class="num c-fan" data-label="${esc(t('fanLv'))}">${fmt(u.fan_level)}</td>
     <td class="num c-sisca" data-label="${esc(t('sisca'))}">${fmt(u.jewel_free + u.jewel_paid_apple + u.jewel_paid_google)}</td>
-    <td class="c-login" data-label="${esc(t('lastLogin'))}">${when(u.last_login_at)}</td>
+    <td class="c-login" data-label="${esc(t('lastLogin'))}">${whenMin(u.last_login_at)}</td>
     <td class="c-pw" data-label="${esc(t('password'))}">${u.has_password ? `<span class="badge ok">${t('isSet')}</span>` : `<span class="badge gray">${t('none')}</span>`}</td></tr>`).join('')
     : `<tr><td colspan="6" class="note">${t('noAccounts')}</td></tr>`;
 }
