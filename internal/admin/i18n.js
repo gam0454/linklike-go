@@ -5,7 +5,7 @@ const I18N = {
   ko: {
     brand: 'Link! Like! 러브 라이브!', brandSub: '관리', back: '← 계정 목록', theme: '라이트/다크 테마',
     title: '서버 관리', subtitle: 'Link! Like! 러브 라이브!',
-    resTitle: '활동기록 번역', resOn: '번역 ON', resOff: '번역 OFF', resNone: '번역 데이터가 없습니다',
+    resTitle: '활동기록 번역', resOn: '번역 ON', resOff: '번역 OFF', resNone: '번역 데이터가 없습니다', resUpdated: '마지막 번역 업데이트',
     resNote: '활동기록 자막이 한국어 번역본으로 나옵니다. 설정을 바꾸면 게임을 다시 시작해야 적용되며, 추가 데이터 다운로드가 발생합니다.',
     gpTitle: '그랑프리', gpNone: '열지 않음', gpNow: '개최 중', gpPersonal: '개인', gpCircle: '서클',
     gpHeld: '지금 열린 그랑프리: {name}.', gpNext: '다음 시작부터: {name}.', gpSaved: '그랑프리 설정을 저장했습니다',
@@ -53,7 +53,7 @@ const I18N = {
   ja: {
     brand: 'Link！Like！ラブライブ！', brandSub: '管理', back: '← アカウント一覧', theme: 'ライト/ダークテーマ',
     title: 'サーバー管理', subtitle: 'Link！Like！ラブライブ！',
-    resTitle: '活動記録の翻訳', resOn: '翻訳 ON', resOff: '翻訳 OFF', resNone: '翻訳データがありません',
+    resTitle: '活動記録の翻訳', resOn: '翻訳 ON', resOff: '翻訳 OFF', resNone: '翻訳データがありません', resUpdated: '翻訳の最終更新',
     resNote: '活動記録の字幕が韓国語の翻訳版で表示されます。設定を変えたあとは、ゲームを再起動すると反映され、追加データのダウンロードが発生します。',
     gpTitle: 'グランプリ', gpNone: '開催しない', gpNow: '開催中', gpPersonal: '個人', gpCircle: 'サークル',
     gpHeld: '開催中のグランプリ：{name}。', gpNext: '次回の起動から：{name}。', gpSaved: 'グランプリの設定を保存しました',
@@ -101,7 +101,7 @@ const I18N = {
   en: {
     brand: 'Link! Like! Love Live!', brandSub: 'Admin', back: '← Accounts', theme: 'Light/dark theme',
     title: 'Server admin', subtitle: 'Link! Like! Love Live!',
-    resTitle: 'Activity Record translation', resOn: 'Translation ON', resOff: 'Translation OFF', resNone: 'No translation data',
+    resTitle: 'Activity Record translation', resOn: 'Translation ON', resOff: 'Translation OFF', resNone: 'No translation data', resUpdated: 'Translation last updated',
     resNote: 'Activity Record subtitles are shown in the Korean translation. After changing this, restart the game for it to take effect; the game will download additional data.',
     gpTitle: 'Grand Prix', gpNone: 'None', gpNow: 'Running', gpPersonal: 'Personal', gpCircle: 'Circle',
     gpHeld: 'Being held now: {name}.', gpNext: 'From the next start: {name}.', gpSaved: 'Grand Prix setting saved',

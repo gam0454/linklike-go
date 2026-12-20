@@ -26,6 +26,11 @@ const DefaultURL = "https://assets.llsif.kr/llll/res_version.json"
 // while the asset host cannot be reached.
 const Setting = "res_versions_remote"
 
+// ModifiedSetting is the server_settings key keeping when the asset host
+// last changed the file (its Last-Modified, RFC 3339), which the admin page
+// shows as the date of the translation; empty when the host sent none.
+const ModifiedSetting = "res_versions_remote_modified"
+
 // timeout bounds the fetch: the server waits for it before it listens.
 const timeout = 4 * time.Second
 
@@ -41,12 +46,15 @@ type Settings interface {
 // fetched) over into, which holds serverdata.db's. An empty url only uses
 // the saved ones.
 func Apply(url string, settings Settings, into map[string]string) {
-	got, err := fetch(url)
+	got, modified, err := fetch(url)
 	switch {
 	case err == nil:
 		b, _ := json.Marshal(got)
 		if err := settings.SetSetting(Setting, string(b)); err != nil {
 			log.Printf("[res_versions] saving the fetched versions: %v", err)
+		}
+		if err := settings.SetSetting(ModifiedSetting, modified); err != nil {
+			log.Printf("[res_versions] saving when they changed: %v", err)
 		}
 	case url != "":
 		log.Printf("[res_versions] %s: %v; using the last fetched versions", url, err)
@@ -62,26 +70,36 @@ func Apply(url string, settings Settings, into map[string]string) {
 	}
 }
 
-func fetch(url string) (map[string]string, error) {
+// fetch returns the versions at url and when the host last changed them
+// (RFC 3339, or "" without a Last-Modified).
+func fetch(url string) (map[string]string, string, error) {
 	if url == "" {
-		return nil, fmt.Errorf("no url")
+		return nil, "", fmt.Errorf("no url")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	return parse(io.LimitReader(resp.Body, 64<<10))
+	got, err := parse(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return nil, "", err
+	}
+	modified := ""
+	if t, err := http.ParseTime(resp.Header.Get("Last-Modified")); err == nil {
+		modified = t.UTC().Format(time.RFC3339)
+	}
+	return got, modified, nil
 }
 
 func parse(r io.Reader) (map[string]string, error) {

@@ -18,6 +18,7 @@ func TestApply(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Last-Modified", "Sun, 20 Dec 2026 09:44:51 GMT")
 		w.Write([]byte(body))
 	}))
 	defer srv.Close()
@@ -32,6 +33,9 @@ func TestApply(t *testing.T) {
 	if settings[Setting] == "" {
 		t.Fatal("not saved")
 	}
+	if settings[ModifiedSetting] != "2026-12-20T09:44:51Z" {
+		t.Fatalf("modified: %q", settings[ModifiedSetting])
+	}
 
 	// Host down: the saved ones.
 	body = ""
@@ -39,6 +43,9 @@ func TestApply(t *testing.T) {
 	Apply(srv.URL, settings, into)
 	if into["5.1.0"] != "R2606002@new+/Ab==" {
 		t.Fatalf("offline: %v", into)
+	}
+	if settings[ModifiedSetting] != "2026-12-20T09:44:51Z" {
+		t.Fatalf("offline modified: %q", settings[ModifiedSetting])
 	}
 
 	// Not a signature: refused, the saved ones kept.

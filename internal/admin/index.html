@@ -72,6 +72,12 @@
   section h2::before { content: ""; width: 4px; height: 16px; border-radius: 4px; background: var(--gradient); }
   h3 { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--text-2); }
   .note { color: var(--text-3); font-size: 13px; margin: 8px 0 0; }
+  .res-ver { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 12px;
+    padding: 4px 12px; border-radius: 999px; background: var(--blue-soft);
+    border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--border));
+    color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 1.5; }
+  .res-ver[hidden] { display: none; }
+  .res-ver b { color: var(--teal); font-weight: 700; }
 
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -258,6 +264,7 @@
         <span class="track"></span>
         <span id="res-state"></span>
       </label>
+      <span class="res-ver" id="res-ver" hidden></span>
       <p class="note" data-i18n="resNote"></p>
     </section>
     <section>
@@ -453,6 +460,15 @@ async function loadRes() {
   resOn = r.on;
   $('res-state').textContent = r.available ? t(r.on ? 'resOn' : 'resOff') : t('resNone');
   $('res-toggle').checked = r.on;
+  const ver = $('res-ver');
+  const day = r.updated ? new Date(r.updated) : null;
+  ver.hidden = !r.available || !day || isNaN(day);
+  if (!ver.hidden) {
+    const b = document.createElement('b');
+    b.textContent = day.toLocaleDateString(LOCALE, { year: 'numeric', month: 'long', day: 'numeric' });
+    ver.replaceChildren(t('resUpdated'), b);
+    ver.title = r.custom;
+  }
   $('res-toggle').disabled = !r.available;
 }
 

@@ -21,6 +21,7 @@ import (
 	"link-like-lovelive/internal/enums"
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/middleware"
+	"link-like-lovelive/internal/resupdate"
 	"link-like-lovelive/internal/service"
 	"link-like-lovelive/internal/userdata"
 	"link-like-lovelive/internal/util"
@@ -638,10 +639,16 @@ func (a *Admin) raiseFanLevel(r *http.Request) (any, error) {
 }
 
 // resVersion tells whether serverdata.db's x-res-version (the rebuilt asset
-// catalog with the translated activity records) is sent, and both values.
+// catalog with the translated activity records) is sent, both values, and
+// when the asset host last changed the translated one ("" if unknown).
 func (a *Admin) resVersion(*http.Request) (any, error) {
 	custom, ok := a.store.ResVersions[adminClientVersion]
+	updated, _, err := a.users.Setting(resupdate.ModifiedSetting)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
+		"updated":        updated,
 		"client_version": adminClientVersion,
 		"available":      ok,
 		"on":             ok && !a.resOff.Load(),
