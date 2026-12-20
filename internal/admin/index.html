@@ -72,12 +72,14 @@
   section h2::before { content: ""; width: 4px; height: 16px; border-radius: 4px; background: var(--gradient); }
   h3 { margin: 22px 0 8px; font-size: 14px; font-weight: 700; color: var(--text-2); }
   .note { color: var(--text-3); font-size: 13px; margin: 8px 0 0; }
-  .res-ver { display: flex; width: fit-content; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 12px;
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .pills .res-ver { margin-top: 0; }
+  .res-ver { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; margin-top: 12px; white-space: nowrap;
     padding: 4px 12px; border-radius: 999px; background: var(--blue-soft);
     border: 1px solid color-mix(in srgb, var(--teal) 30%, var(--border));
     color: var(--text-2); font-size: 12px; font-weight: 600; line-height: 1.5; }
   .res-ver[hidden] { display: none; }
-  .res-ver b { color: var(--teal); font-weight: 700; }
+  .res-ver b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--teal); font-weight: 700; }
 
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -275,7 +277,7 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
         <button class="primary" onclick="saveGP()" data-i18n="save"></button>
       </div>
-      <p class="note" id="gp-state"></p>
+      <div class="pills" id="gp-state"></div>
       <p class="note" data-i18n="gpNote"></p>
       <div id="gp-sheet" class="sheet hidden" onclick="if (event.target === this) closeGP()">
         <div class="panel">
@@ -489,9 +491,17 @@ async function loadGP() {
   gpList = r.list.slice().reverse(); // newest first
   gpHeld = r.held;
   pickGP(r.saved);
-  let state = t('gpHeld', { name: r.held ? gpName(r.held) : t('gpNone') });
-  if (r.saved !== r.held) state += ' ' + t('gpNext', { name: r.saved ? gpName(r.saved) : t('gpNone') });
-  $('gp-state').textContent = state;
+  const pill = (label, id) => {
+    const el = document.createElement('span'), b = document.createElement('b');
+    el.className = 'res-ver';
+    b.textContent = id ? gpName(id) : t('gpNone');
+    el.title = b.textContent;
+    el.append(t(label), b);
+    return el;
+  };
+  const pills = [pill('gpHeld', r.held)];
+  if (r.saved !== r.held) pills.push(pill('gpNext', r.saved));
+  $('gp-state').replaceChildren(...pills);
 }
 
 let gpHeld = 0, gpChoice = 0;
