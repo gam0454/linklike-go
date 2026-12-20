@@ -16,6 +16,7 @@ import (
 	"link-like-lovelive/internal/gamedata"
 	"link-like-lovelive/internal/handler"
 	"link-like-lovelive/internal/middleware"
+	"link-like-lovelive/internal/resupdate"
 	"link-like-lovelive/internal/userdata"
 )
 
@@ -42,6 +43,7 @@ func main() {
 	userPath := flag.String("userdata", envOr("USERDATA", "userdata.db"), "SQLite file with the players' saved data (created if missing)")
 	dump := flag.Bool("dump", envOr("DUMP_RESPONSE", "1") != "0", "write each response to ./request.txt (debug)")
 	grandPrix := flag.Int("grand-prix", envInt("GRAND_PRIX", 0), "id of a past Live Grand Prix (grandprix.tsv) to hold again, starting today (0 = none)")
+	resURL := flag.String("res-version-url", envOr("RES_VERSION_URL", resupdate.DefaultURL), "URL of the asset host's JSON of translated x-res-versions by client version, fetched at start (empty = off)")
 	raidEvent := flag.Int("raid-event", envInt("RAID_EVENT", 0), "id of a past raid event (raidevents.tsv) to hold again, starting today (0 = none)")
 	flag.Parse()
 
@@ -83,14 +85,16 @@ func main() {
 		log.Printf("holding grand prix %d (%s) again: %s - %s", gp.ID, gp.Name, gp.StartTime.Format(time.DateTime), gp.EndTime.Format(time.DateTime))
 	}
 
-	// The admin page can turn serverdata.db's x-res-versions off (the
-	// official one is sent then); the choice is kept in userdata.db.
+	// The admin page turns serverdata.db's x-res-versions on or off (the
+	// official one is sent while off); the choice is kept in userdata.db
+	// and they stay off until it has been turned on there.
+	resupdate.Apply(*resURL, users, store.ResVersions)
 	resOff := new(atomic.Bool)
 	if v, _, err := users.Setting(admin.ResVersionsOffSetting); err != nil {
 		log.Fatalf("read settings: %v", err)
-	} else if v == "1" {
+	} else if v != "0" {
 		resOff.Store(true)
-		log.Printf("serverdata.db x-res-versions are off (admin page): sending the official ones")
+		log.Printf("serverdata.db x-res-versions are off (turn them on on the admin page): sending the official ones")
 	}
 
 	var h http.Handler = handler.New(store, users, resOff)

@@ -43,7 +43,8 @@ type Admin struct {
 }
 
 // ResVersionsOffSetting is the server_settings key saving whether
-// serverdata.db's x-res-versions are off ("1") or on.
+// serverdata.db's x-res-versions are off ("1") or on ("0"); without it they
+// are off.
 const ResVersionsOffSetting = "res_versions_off"
 
 // adminClientVersion is the client the switch shows the x-res-version of.
